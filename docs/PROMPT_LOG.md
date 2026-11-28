@@ -203,3 +203,30 @@ Chronological record of Antigravity development, testing, verification, and docu
 - **Purpose:** Add overlap-alignment regression tests, run targeted (`95/95`) and full (`134/134`) pytest suites, run manual PDF-to-chunks integration (`2` pages -> `4` chunks), and synchronize all documentation.
 - **Actual Implementation Outcome:** Completed (`95/95` chunking, `134/134` full suite, manual integration passed, all `docs/` and `README.md` synchronized).
 - **Related Test Report:** [TEST_LOG.md — Milestone 1.2](TEST_LOG.md#milestone-12--text-preprocessing--chunking).
+
+---
+
+### Milestone 2 (Dev) — Embeddings and Persistent Vector Store
+
+- **Prompt ID:** `DEV-015` — Archived: [013-phase-2-embeddings-and-vector-store-dev.md](prompts/013-phase-2-embeddings-and-vector-store-dev.md)
+- **Purpose:** Add `sentence-transformers==6.3.0` and `chromadb==1.5.9` to `requirements.txt`, implement `SentenceTransformerEmbedder` in `src/ml_compass/embeddings/`, and implement `ChromaVectorStore` + `VectorSearchResult` in `src/ml_compass/vector_store/`.
+- **Actual Implementation Outcome:** Completed (`embeddings/` and `vector_store/` packages created, `requirements.txt` updated, `get_embedding_dimension()` adopted after real-model check).
+- **Corresponding Test Prompt:** `QA-016` ([014-phase-2-qa.md](prompts/014-phase-2-qa.md)).
+
+---
+
+### Milestone 2 (QA) — Embeddings & ChromaDB Automated Testing
+
+- **Prompt ID:** `QA-016` — Archived: [014-phase-2-qa.md](prompts/014-phase-2-qa.md)
+- **Purpose:** Review Phase 2 code and add `tests/unit/embeddings/` (`12` tests using fake/injected model) and `tests/unit/vector_store/` (`13` tests using `tmp_path`-backed ChromaDB, including close/reopen persistence integration).
+- **Actual Implementation Outcome:** Completed (`12/12` embeddings, `13/13` vector store, `159/159` full suite passing with `5` non-fatal PyMuPDF/SWIG warnings).
+- **Related Test Report:** [TEST_LOG.md — Milestone 2](TEST_LOG.md#milestone-2--embeddings-and-persistent-vector-store).
+
+---
+
+### Phase 2 Documentation Synchronization
+
+- **Prompt ID:** `DOC-017` — Archived: [015-phase-2-documentation-sync.md](prompts/015-phase-2-documentation-sync.md)
+- **Purpose:** Synchronize all `docs/*.md` files and prompt archives with verified Phase 2 implementation, `159` passing tests, real-model smoke test, and 4-chunk ChromaDB persistence verification.
+- **Actual Implementation Outcome:** Completed (2026-11-28).
+- **Related Test Report:** [TEST_LOG.md — Milestone 2](TEST_LOG.md#milestone-2--embeddings-and-persistent-vector-store).

@@ -1,10 +1,10 @@
 # Architecture Overview
 
 > **Status Summary:**
-> - **Implemented & Tested:** Application foundation (`app.py`, `tests/test_smoke.py` [13 tests]), PDF Document Ingestion (`src/ml_compass/ingestion/`, `tests/unit/ingestion/` [26 tests: 13 loader + 13 validator]), and Text Preprocessing & Chunking (`src/ml_compass/chunking/`, `tests/unit/chunking/` [95 tests: 22 models + 24 preprocessor + 49 chunker]). Full regression suite: `134 passed, 5 warnings, 0 failures` (`.venv/bin/python -m pytest -v`).
-> - **Manually Verified:** `extract_pdf_pages()` on a generated two-page PDF (`ml_compass_smoke_sample.pdf`) and end-to-end `extract_pdf_pages() -> chunk_pages()` integration on a two-page ML PDF (`ml_compass_phase1_integration.pdf`, `2` pages -> `4` chunks).
-> - **Not Supported / Unverified:** OCR for scanned PDFs and complex real-world PDF layouts.
-> - **Planned (Not Yet Implemented):** Embeddings (`Sentence Transformers`), ChromaDB vector store (`storage/`), hybrid retrieval, Gemini Q&A, Streamlit upload/chat UI wiring, quiz generation, and RAG evaluation.
+> - **Implemented & Tested:** Application foundation (`app.py`, `tests/test_smoke.py` [13 tests]), PDF Document Ingestion (`src/ml_compass/ingestion/` [26 tests]), Text Preprocessing & Chunking (`src/ml_compass/chunking/` [95 tests]), Local Embeddings (`src/ml_compass/embeddings/` [12 tests]), and Persistent Vector Store (`src/ml_compass/vector_store/` [13 tests]). Full regression suite: `159 passed, 0 failed` (`5` non-fatal PyMuPDF/SWIG `DeprecationWarning`s).
+> - **Manually Verified:** Phase 1 PDF-to-chunks integration, real `multi-qa-MiniLM-L6-cos-v1` embedding smoke test (`(1, 384)`), and 4-chunk ChromaDB persistence integration test (close + reopen).
+> - **Not Supported / Unverified:** OCR for scanned PDFs, complex real-world PDF layouts, and formal retrieval-quality evaluation.
+> - **Planned (Not Yet Implemented):** Retrieval module & retrieval-quality evaluation, Gemini Q&A & source/page citations, Streamlit upload/chat UI wiring, and quiz workflows.
 > - **Detailed Verification Record:** [TEST_LOG.md](TEST_LOG.md) and [phase-1-1-pdf-ingestion-test-report.md](test-reports/phase-1-1-pdf-ingestion-test-report.md)
 
 ---
@@ -30,11 +30,20 @@ ML-Compass/
 │       │   ├── models.py
 │       │   ├── pdf_loader.py
 │       │   └── pdf_validator.py
-│       └── chunking/                   # Implemented, Tested & Manually Verified
+│       ├── chunking/                   # Implemented, Tested & Manually Verified
+│       │   ├── __init__.py
+│       │   ├── models.py
+│       │   ├── text_chunker.py
+│       │   └── text_preprocessor.py
+│       ├── embeddings/                 # Implemented, Tested & Smoke-Verified
+│       │   ├── __init__.py
+│       │   ├── exceptions.py
+│       │   └── sentence_transformer.py
+│       └── vector_store/               # Implemented, Tested & Integration-Verified
 │           ├── __init__.py
-│           ├── models.py
-│           ├── text_chunker.py
-│           └── text_preprocessor.py
+│           ├── chroma_store.py
+│           ├── exceptions.py
+│           └── models.py
 ├── tests/
 │   ├── test_smoke.py                   # 13 smoke tests
 │   └── unit/
@@ -42,11 +51,17 @@ ML-Compass/
 │       │   ├── __init__.py
 │       │   ├── test_pdf_loader.py
 │       │   └── test_pdf_validator.py
-│       └── chunking/                   # 95 chunking unit tests
+│       ├── chunking/                   # 95 chunking unit tests
+│       │   ├── __init__.py
+│       │   ├── test_models.py
+│       │   ├── test_text_chunker.py
+│       │   └── test_text_preprocessor.py
+│       ├── embeddings/                 # 12 embedding unit tests (fake/injected model)
+│       │   ├── __init__.py
+│       │   └── test_sentence_transformer.py
+│       └── vector_store/               # 13 vector store tests (tmp_path ChromaDB)
 │           ├── __init__.py
-│           ├── test_models.py
-│           ├── test_text_chunker.py
-│           └── test_text_preprocessor.py
+│           └── test_chroma_store.py
 ├── docs/                               # Architecture, ADRs, memo, logs, interview bank
 ├── data/uploads/                       # Reserved for future PDF uploads (git-ignored)
 ├── storage/                            # Reserved for future vector index persistence
@@ -164,6 +179,18 @@ Page-aware chunking (chunk_pages)
 Structured TextChunk output (tuple[TextChunk, ...])
 ```
 
+### 3.4 Local Embeddings (`src/ml_compass/embeddings/`) — *Implemented, Tested & Smoke-Verified*
+
+- **`SentenceTransformerEmbedder`** (`sentence_transformer.py`): Lazily imports `sentence_transformers` (`6.3.0`) and loads `sentence-transformers/multi-qa-MiniLM-L6-cos-v1` (`384` dimensions, `512` max word-piece sequence length, `cpu` default) only on first encoding call; supports `model=` injection for offline unit tests.
+- **Methods:** `embed_documents(texts) -> np.ndarray` (via `encode_document()`) and `embed_query(text) -> np.ndarray` (via `encode_query()`), both returning normalized `float32` arrays with `show_progress_bar=False`.
+- **Validation & Exceptions (`exceptions.py`):** Uses `get_embedding_dimension()` and `model.tokenizer` to enforce non-empty strings, sequence length limits (`InputTooLongError`), expected shapes, and finite values (`InvalidEmbeddingError`), plus chained load errors (`ModelLoadError`) under `EmbeddingError`.
+
+### 3.5 Persistent Vector Store (`src/ml_compass/vector_store/`) — *Implemented, Tested & Integration-Verified*
+
+- **`ChromaVectorStore`** (`chroma_store.py`): Uses `chromadb.PersistentClient(path=...)` (`1.5.9`) persisting to `storage/chroma/` (git-ignored) and collection `ml_compass_chunks` with `"hnsw:space": "cosine"` and `embedding_function=None` (external embeddings only).
+- **Deterministic IDs & Metadata:** Upserts `TextChunk` records with IDs `{source}::p{page_number}::c{chunk_index}`, `document=chunk.text`, and metadata `{"source", "page_number", "chunk_index"}`.
+- **Compatibility & Operations:** Stores `embedding_model_name` and `embedding_dimension` in collection metadata and raises `CollectionCompatibilityError` on mismatch; supports `upsert_chunks()`, `search()` (returning `tuple[VectorSearchResult, ...]`), `count()`, `delete_by_source()`, and non-destructive `close()`.
+
 ---
 
 ## 4. Future RAG Architecture *(Planned — Not Yet Implemented)*
@@ -172,28 +199,27 @@ Structured TextChunk output (tuple[TextChunk, ...])
 [Planned UI: Streamlit Upload & Chat]
         │
         ▼
-[Implemented: PDF Ingestion] ──▶ PDFIngestionResult
+[Implemented: PDF Ingestion & Chunking] ──▶ tuple[TextChunk, ...]
         │
         ▼
-[Implemented: Normalization & Chunking] ──▶ tuple[TextChunk, ...] + (source, page_number, chunk_index)
+[Implemented: SentenceTransformerEmbedder] ──▶ Normalized float32 (N, 384)
         │
         ▼
-[Planned: Sentence Transformers] ──▶ Dense Embeddings
+[Implemented: ChromaVectorStore (storage/chroma/)]
         │
         ▼
-[Planned: ChromaDB (storage/)] ◀──▶ [Planned: Hybrid Retrieval]
-                                            │
-                                            ▼
-                                 [Planned: Gemini API RAG + Citations]
-                                            │
-                                            ▼
-                                 [Planned: Quiz & Evaluation Dashboard]
+[Planned: Retrieval Module & Evaluation] ──▶ Ranked Context + Citations
+        │
+        ▼
+[Planned: Gemini API RAG Q&A] ──▶ Grounded Answers + (source, page_number)
+        │
+        ▼
+[Planned: Quiz & Evaluation Dashboard]
 ```
 
 ### Planned Modules (Status: **Not Yet Implemented**)
 
-1. **Embeddings & Vector Store:** Embed `TextChunk` records using Sentence Transformers and store vectors + `(source, page_number, chunk_index)` metadata in ChromaDB under `storage/`.
-2. **Hybrid Retrieval:** Combine semantic vector search with lexical matching for exact ML terminology.
-3. **Generation & Grounded Citations:** Query Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) using retrieved context and cite `(source, page_number)`.
-4. **Streamlit Upload & Chat UI:** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A into `app.py`.
-5. **Study & Evaluation Workflows:** Generate ML interview quizzes and measure RAG retrieval/groundedness quality.
+1. **Retrieval Module & Evaluation:** Hybrid/dense retrieval interface and formal retrieval-quality evaluation.
+2. **Generation & Grounded Citations:** Query Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) using retrieved context and cite `(source, page_number)`.
+3. **Streamlit Upload & Chat UI:** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A into `app.py`.
+4. **Study & Evaluation Workflows:** Generate ML interview quizzes and measure RAG groundedness quality.

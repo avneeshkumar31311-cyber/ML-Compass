@@ -45,3 +45,5 @@ tzdata==2026.6
 urllib3==2.8.0
 uvicorn==0.54.0
 websockets==17.4
+sentence-transformers==6.3.0
+chromadb==1.5.9

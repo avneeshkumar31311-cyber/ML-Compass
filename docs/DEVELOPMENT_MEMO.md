@@ -14,15 +14,20 @@ Permanent engineering, architecture, testing, and interview-readiness record for
 
 ---
 
-## Current Milestone Status — Phase 1 Complete (1.1 PDF Ingestion & 1.2 Text Preprocessing & Chunking)
+## Current Milestone Status — Phase 2 Complete (Embeddings & Persistent Vector Store)
 
-- **Phase 1.1 (PDF Ingestion):** Completed, tested (`26` ingestion unit tests), committed (`5bd1823`), and pushed to GitHub (`origin/main`).
-- **Phase 1.2 (Text Preprocessing & Chunking):** Completed (`src/ml_compass/chunking/`), with two targeted production fixes applied (window-relative split-position calculation and word-aligned overlap starts).
-- **Automated Chunking Testing:** Passed (`95 passed, 5 warnings` in `0.13s` via `.venv/bin/python -m pytest -v tests/unit/chunking/`: `22` in `test_models.py`, `24` in `test_text_preprocessor.py`, `49` in `test_text_chunker.py`).
-- **Full Regression Testing:** Passed (`134 passed, 5 warnings, 0 failures` in `0.66s` via `.venv/bin/python -m pytest -v`: `13` smoke + `26` ingestion + `95` chunking).
-- **Manual End-to-End Integration Test (PDF -> Chunks):** Passed (`ml_compass_phase1_integration.pdf`, `2` pages extracted via `extract_pdf_pages()` -> `4` chunks via `chunk_pages(chunk_size=180, chunk_overlap=30)`, `2` chunks per page, per-page `chunk_index` reset, temporary directory cleaned up).
-- **Known Warnings:** Five non-fatal PyMuPDF/SWIG `DeprecationWarning`s on Python 3.12 import.
-- **Explicit Scope Boundaries:** OCR for scanned PDFs and complex real-world PDF layouts are **not** supported or verified; embeddings, ChromaDB, retrieval, Gemini Q&A, and UI upload/chat remain **planned**.
+- **Phase 1 (Ingestion & Chunking):** Completed, tested (`134` tests passing), committed (`4ae02de`), and pushed to GitHub.
+- **Phase 2 (Embeddings & Persistent Vector Store):** Implementation and QA completed (`src/ml_compass/embeddings/`, `src/ml_compass/vector_store/`).
+- **Automated Testing:** Passed (**159 passed, 0 failed**, `5` non-fatal PyMuPDF/SWIG `DeprecationWarning`s):
+  - Smoke tests: `13`
+  - PDF ingestion tests: `26`
+  - Chunking tests: `95`
+  - Embedding tests: `12` (using fake/injected models; no model download required)
+  - Vector store tests: `13` (using real ChromaDB backed by `tmp_path`)
+- **Real-Model & Persistence Verification:**
+  - Real `sentence-transformers/multi-qa-MiniLM-L6-cos-v1` smoke test passed (`384`-dim, shape `(1, 384)`, `get_embedding_dimension()`, no Sentence Transformers `FutureWarning`).
+  - Manual real-embedding + ChromaDB integration smoke test passed (`4` chunks embedded -> inserted -> `3` search results returned -> closed & reopened -> `4` records persisted and searchable). *Note: This verified integration and persistence, not formal retrieval-quality evaluation.*
+- **Explicit Scope Boundaries:** Hybrid retrieval, retrieval-quality evaluation, Gemini RAG Q&A, source/page answer citations, Streamlit upload/chat UI, and quiz workflows remain **planned**.
 
 ---
 
@@ -55,10 +60,12 @@ Permanent engineering, architecture, testing, and interview-readiness record for
 | Ingestion unit tests (`tests/unit/ingestion/`) | **Implemented & Tested** | 26 tests passing (`13` PDF loader + `13` PDF validator) using `tmp_path` and PyMuPDF fixtures |
 | Text preprocessing & chunking (`src/ml_compass/chunking/`) | **Implemented, Tested & Manually Verified** | Conservative `normalize_text()`, page-isolated `chunk_pages()`, `TextChunk` dataclass, word-aligned overlap |
 | Chunking unit tests (`tests/unit/chunking/`) | **Implemented & Tested** | 95 tests passing (`22` models + `24` preprocessor + `49` chunker) |
+| Embeddings (`src/ml_compass/embeddings/`) | **Implemented, Tested & Smoke-Verified** | Lazy-loading `SentenceTransformerEmbedder` (`multi-qa-MiniLM-L6-cos-v1`, 384-dim, normalized `float32`) |
+| Embedding unit tests (`tests/unit/embeddings/`) | **Implemented & Tested** | 12 tests passing using fake/injected model (no download) |
+| Persistent vector store (`src/ml_compass/vector_store/`) | **Implemented, Tested & Integration-Verified** | `ChromaVectorStore` (`PersistentClient`, `storage/chroma`, `cosine`, `ml_compass_chunks`) |
+| Vector store unit/integration tests (`tests/unit/vector_store/`) | **Implemented & Tested** | 13 tests passing using `tmp_path`-backed ChromaDB |
 | PDF upload UI wiring in `app.py` | **Not Yet Implemented (Planned)** | `app.py` does not expose `st.file_uploader` yet |
-| Embeddings (`Sentence Transformers`) | **Not Yet Implemented (Planned)** | Not installed in `.venv` yet |
-| Vector store (`ChromaDB`) | **Not Yet Implemented (Planned)** | Not installed in `.venv` yet; `storage/` is currently empty |
-| Hybrid retrieval | **Not Yet Implemented (Planned)** | Dense + lexical/hybrid ranking |
+| Hybrid retrieval & evaluation | **Not Yet Implemented (Planned)** | Dense + lexical/hybrid ranking and retrieval quality metrics |
 | Gemini RAG Q&A & citations | **Not Yet Implemented (Planned)** | `.env.example` defines keys, no API client implemented yet |
 | OCR for scanned PDFs | **Not Yet Implemented (Planned)** | Scanned PDFs raise `NoExtractableTextError` |
 | Interview quiz & RAG evaluation dashboard | **Not Yet Implemented (Planned)** | Scheduled for later phases |
@@ -74,12 +81,14 @@ Permanent engineering, architecture, testing, and interview-readiness record for
 - **PyMuPDF:** `2.2` — Local PDF parsing and page-level text extraction
 - **python-dotenv:** `1.2.4` — Environment variable loading support
 - **pytest:** `9.2.0` — Automated unit and smoke testing
+- **Sentence Transformers:** `6.3.0` — Local dense text embeddings (`sentence-transformers/multi-qa-MiniLM-L6-cos-v1`, 384-dim)
+- **ChromaDB:** `1.5.9` — Persistent local vector database (`PersistentClient` at `storage/chroma/`)
+
+*(All installed dependencies verified in `.venv` via `python -m pip check` with zero broken requirements.)*
 
 ### Planned Additions (Not Yet Installed)
 
-- **Sentence Transformers** — Local dense text embeddings
-- **ChromaDB** — Persistent local vector database (`storage/`)
-- **Gemini API** — Grounded answer and quiz generation
+- **Gemini API** — Grounded answer and quiz generation (`GEMINI_API_KEY` in `.env.example`)
 
 ---
 
@@ -100,8 +109,9 @@ Permanent engineering, architecture, testing, and interview-readiness record for
 - **Committed History Observed in `git log`:**
   1. `0a987a8` — `chore: initialize ML Compass repository` (`.gitignore`, initial `README.md`)
   2. `c2dc779` — `chore: configure Python development environment` (`.python-version`, `requirements.txt`, `.env.example`, `app.py`, `src/__init__.py`, `src/ml_compass/__init__.py`, `tests/test_smoke.py`, initial `docs/` templates, updated `README.md`)
-  3. `5bd1823` — `feat: add PDF ingestion pipeline and project documentation` (Phase 1.1 `src/ml_compass/ingestion/`, `tests/unit/ingestion/`, updated `README.md`, and `docs/`)
-- **Uncommitted Working Tree (as of this memo):** Phase 1.2 chunking (`src/ml_compass/chunking/`), chunking unit tests (`tests/unit/chunking/`), updated `README.md`, and Phase 1.2 `docs/` updates/archived prompts await review and commit.
+  3. `5bd1823` — `feat: add PDF ingestion pipeline and project documentation`
+  4. `4ae02de` — Latest Phase 1 commit (Phase 1 ingestion + chunking + tests + docs pushed to GitHub)
+- **Uncommitted Working Tree (as of this memo):** Phase 2 dependencies (`requirements.txt`), embeddings (`src/ml_compass/embeddings/`), vector store (`src/ml_compass/vector_store/`), Phase 2 tests (`tests/unit/embeddings/`, `tests/unit/vector_store/`), and Phase 2 `docs/` updates await review and commit. `storage/chroma/` remains excluded by `.gitignore`.
 - **Branching/Commit Discipline:** Changes are implemented in clean phases (Dev -> Automated QA -> Manual Verification -> Documentation) without committing unverified secrets, `.venv`, uploads, or test artifacts.
 
 ---
@@ -126,6 +136,15 @@ ML-Compass/
 │           ├── models.py
 │           ├── text_chunker.py
 │           └── text_preprocessor.py
+│       ├── embeddings/
+│       │   ├── __init__.py
+│       │   ├── exceptions.py
+│       │   └── sentence_transformer.py
+│       └── vector_store/
+│           ├── __init__.py
+│           ├── chroma_store.py
+│           ├── exceptions.py
+│           └── models.py
 ├── tests/
 │   ├── test_smoke.py
 │   └── unit/
@@ -133,11 +152,17 @@ ML-Compass/
 │       │   ├── __init__.py
 │       │   ├── test_pdf_loader.py
 │       │   └── test_pdf_validator.py
-│       └── chunking/
+│       ├── chunking/
+│       │   ├── __init__.py
+│       │   ├── test_models.py
+│       │   ├── test_text_chunker.py
+│       │   └── test_text_preprocessor.py
+│       ├── embeddings/
+│       │   ├── __init__.py
+│       │   └── test_sentence_transformer.py
+│       └── vector_store/
 │           ├── __init__.py
-│           ├── test_models.py
-│           ├── test_text_chunker.py
-│           └── test_text_preprocessor.py
+│           └── test_chroma_store.py
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── ARCHITECTURE_DECISIONS.md
@@ -182,16 +207,18 @@ ML-Compass/
    - *Defect 1 (Window-relative split search):* `_find_split_position(text, end - start)` previously searched from index `0` of the full text instead of `text[start:end]`, causing mid-token splits (`Z03` / `1`) on subsequent chunks. Fixed by slicing `window = text[start:end]`.
    - *Defect 2 (Mid-word overlap start):* `end - chunk_overlap` previously landed mid-word (e.g., `odel` instead of `model`). Fixed by adding `_align_overlap_start()` to step back to a complete word start when possible while strictly enforcing `chunk_size` and forward progress.
    - Verified full 134-test regression suite (`134 passed, 5 warnings` in `0.66s`) and manual two-page PDF-to-chunks integration (`2` pages -> `4` chunks).
+9. **Milestone 2 — Embeddings & Persistent Vector Store:** Added `sentence-transformers==6.3.0` and `chromadb==1.5.9` to `requirements.txt` (verified via `python -m pip check`); implemented `src/ml_compass/embeddings/` (`SentenceTransformerEmbedder`, custom exceptions, `get_embedding_dimension()`) and `src/ml_compass/vector_store/` (`ChromaVectorStore`, `VectorSearchResult`, custom exceptions); added `25` unit/integration tests (`12` embeddings + `13` vector store); verified `159 passed, 0 failed` (`5` PyMuPDF/SWIG warnings), real-model smoke test (`(1, 384)`), and manual 4-chunk ChromaDB persistence integration test.
 
 ---
 
 ## 9. Actual Architecture
 
-The codebase currently follows a strict layered separation:
+The codebase currently follows a strict four-part layered separation:
 
 1. **Presentation Layer (`app.py`):** Renders the Streamlit landing UI (`ML Compass`) using constants from `src/ml_compass/__init__.py`. Contains no file uploaders, chat state, vector database code, or LLM calls.
 2. **Domain Ingestion Layer (`src/ml_compass/ingestion/`):** Pure Python package with zero dependencies on Streamlit or LLM SDKs. Transforms a local `str | Path` PDF into an immutable `PDFIngestionResult` containing one-indexed `ExtractedPage` records or raises a clear `PDFIngestionError` subclass.
 3. **Domain Chunking Layer (`src/ml_compass/chunking/`):** Pure Python (standard library only) package accepting `Iterable[ExtractedPage]`, normalizing text conservatively, and producing immutable `TextChunk` records per page with preserved `source`, `page_number`, and per-page `chunk_index`.
+4. **Embeddings & Vector Storage Layers (`src/ml_compass/embeddings/`, `src/ml_compass/vector_store/`):** Lazy-loading `SentenceTransformerEmbedder` produces normalized `float32` vectors; `ChromaVectorStore` persists `TextChunk` documents, metadata, and external embeddings in `storage/chroma/` with deterministic IDs and cosine similarity search.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module diagram and data flow.
 
@@ -210,6 +237,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module diagram and data flow
 - `src/ml_compass/chunking/text_preprocessor.py`: Conservative `normalize_text()` (line endings, Unicode horizontal spaces, per-line whitespace, blank-line collapsing, preserving case/math/technical terms).
 - `src/ml_compass/chunking/text_chunker.py`: Page-isolated `chunk_pages()` (`chunk_size=1500`, `chunk_overlap=200`), natural boundary splitting, word-aligned overlap starts (`_align_overlap_start`), and configuration validation.
 - `src/ml_compass/chunking/__init__.py`: Clean public API surface (`TextChunk`, `normalize_text`, `chunk_pages`).
+- `src/ml_compass/embeddings/exceptions.py`: Embedding exception hierarchy (`EmbeddingError`, `ModelLoadError`, `InputTooLongError`, `InvalidEmbeddingError`).
+- `src/ml_compass/embeddings/sentence_transformer.py`: Lazy-loading `SentenceTransformerEmbedder` (`multi-qa-MiniLM-L6-cos-v1`, 384-dim, normalized `float32`, tokenizer sequence-length guard, `get_embedding_dimension()`).
+- `src/ml_compass/embeddings/__init__.py`: Public embedding API exports.
+- `src/ml_compass/vector_store/exceptions.py`: Storage exception hierarchy (`VectorStoreError`, `CollectionCompatibilityError`, `InvalidVectorError`).
+- `src/ml_compass/vector_store/models.py`: Immutable `VectorSearchResult(id, chunk, distance)` dataclass.
+- `src/ml_compass/vector_store/chroma_store.py`: `ChromaVectorStore` (`PersistentClient`, `storage/chroma`, `ml_compass_chunks`, cosine HNSW space, deterministic IDs, `upsert_chunks`, `search`, `count`, `delete_by_source`, `close`, compatibility validation).
+- `src/ml_compass/vector_store/__init__.py`: Public vector-store API exports.
 
 ---
 
@@ -227,15 +261,15 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module diagram and data flow
 - **Unverified Complex Layouts:** Real-world multi-column papers, mathematical formulas, and dense tables have not yet been manually verified (only programmatic PyMuPDF fixtures were tested).
 - **Mid-Stream Page Corruption & File Permissions:** `load_page` `FileDataError` handling and OS-level `PermissionError` on unreadable `.pdf` files are not yet exercised by dedicated unit tests.
 - **Upstream PyMuPDF/SWIG Warnings:** Python 3.12 emits 5 non-fatal `DeprecationWarning`s (`SwigPyPacked`, `SwigPyObject`, `swigvarlink`) when importing `pymupdf`.
-- **Uncommitted Changes:** Phase 1.2 (`src/ml_compass/chunking/`, `tests/unit/chunking/`), updated `README.md`, and Phase 1.2 `docs/` updates remain uncommitted in the local working tree pending user review. Phase 1.1 is committed (`5bd1823`) and pushed to `origin/main`.
+- **Uncommitted Changes:** Phase 2 (`requirements.txt`, `src/ml_compass/embeddings/`, `src/ml_compass/vector_store/`, `tests/unit/embeddings/`, `tests/unit/vector_store/`, and Phase 2 `docs/` updates) remains uncommitted in the local working tree pending user review. Phase 1 is committed (`4ae02de`) and pushed to GitHub.
 
 ---
 
 ## 13. Future Roadmap
 
-1. **Phase 1 — Ingestion & Chunking (COMPLETED):** PDF validation, PyMuPDF extraction, conservative text normalization, and page-aware chunking (`134/134` tests passing).
-2. **Phase 2 — Embeddings & Vector Store (NEXT):** Generate embeddings with Sentence Transformers and persist `TextChunk` vectors + metadata in ChromaDB (`storage/`).
-3. **Phase 3 — Hybrid Retrieval & Grounded Q&A:** Integrate Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) with source-cited RAG responses.
+1. **Phase 1 — Ingestion & Chunking (COMPLETED):** PDF validation, PyMuPDF extraction, conservative text normalization, and page-aware chunking (`134` tests).
+2. **Phase 2 — Embeddings & Vector Store (COMPLETED):** `SentenceTransformerEmbedder` (`multi-qa-MiniLM-L6-cos-v1`, `384`-dim) and persistent `ChromaVectorStore` (`storage/chroma/`, `159/159` total tests passing).
+3. **Phase 3 — Retrieval, Evaluation & Grounded Q&A (NEXT):** Build retrieval module + retrieval-quality evaluation, and integrate Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) with source/page-cited RAG responses.
 4. **Phase 4 — Streamlit Interactive UI:** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A chat into `app.py`.
 5. **Phase 5 — Study & Evaluation Workflows:** Add interview quiz generation and RAG evaluation metrics.
 
@@ -243,6 +277,6 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module diagram and data flow
 
 ## 14. Interview Preparation Strategy
 
-1. **Ground Every Answer in Code:** Practice explaining why `validate_pdf_file` and `extract_pdf_pages` are separated, why `ExtractedPage` and `TextChunk` are `frozen=True` with one-indexed pages, how `try...finally` guarantees `document.close()`, and how `_align_overlap_start()` prevents mid-word overlap splits.
-2. **Distinguish Implemented vs. Planned Honestly:** Be explicit in interviews about what is already built and tested (foundation UI + PDF ingestion + text preprocessing & chunking, 134 tests: 13 smoke + 26 ingestion + 95 chunking) versus what is planned (embeddings, ChromaDB, hybrid retrieval, Gemini RAG).
+1. **Ground Every Answer in Code:** Practice explaining why `validate_pdf_file` and `extract_pdf_pages` are separated, why `ExtractedPage` and `TextChunk` are `frozen=True` with one-indexed pages, how `try...finally` guarantees `document.close()`, how `_align_overlap_start()` prevents mid-word overlap splits, why `SentenceTransformerEmbedder` loads lazily and checks token length, and how `ChromaVectorStore` enforces model/dimension compatibility and deterministic IDs.
+2. **Distinguish Implemented vs. Planned Honestly:** Be explicit in interviews about what is already built and tested (foundation UI + PDF ingestion + text preprocessing & chunking + local embeddings + persistent ChromaDB, 159 tests: 13 smoke + 26 ingestion + 95 chunking + 12 embeddings + 13 vector store) versus what is planned (retrieval-quality evaluation, hybrid retrieval, Gemini RAG Q&A, Streamlit upload/chat UI, quiz workflows).
 3. **Use the Question Bank:** Drill the tiered questions (Basic -> Intermediate -> Advanced -> Debugging) in [INTERVIEW_QUESTION_BANK.md](INTERVIEW_QUESTION_BANK.md) and review trade-offs in [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md).

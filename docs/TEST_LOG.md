@@ -159,3 +159,46 @@ Permanent record of automated and manual verification runs for **ML Compass**.
   - Verified per-page `chunk_index` restart at `1`, `len(c.text) <= 180`, word-aligned overlap starts, page isolation (no cross-page merging), and cleanup (`cleanup_exists=False`).
 - **Passed:** All manual integration checks passed | **Failed:** 0 | **Skipped:** 0
 - **Final Verification Status:** **Manually Verified**
+
+---
+
+## Milestone 2 — Embeddings and Persistent Vector Store
+
+### Run 2-A: Targeted Embedding Unit Tests *(Verified)*
+
+- **Milestone:** 2 — Embeddings (`tests/unit/embeddings/test_sentence_transformer.py`)
+- **Command Executed:** `.venv/bin/python -m pytest -v tests/unit/embeddings/`
+- **Test Objective:** Verify lazy loading, model reuse, model injection, `encode_document`/`encode_query` flags, `float32` normalized output, sequence-length detection (`InputTooLongError`), invalid dimension/NaN/Inf rejection, and `ModelLoadError` chaining without downloading Hugging Face weights.
+- **Actual Output Summary:** `12 passed, 0 failed` in `0.07s`
+- **Passed:** 12 | **Failed:** 0 | **Skipped:** 0 | **Warnings:** 0
+- **Final Verification Status:** **Tested / Passed**
+
+### Run 2-B: Targeted Vector Store & Persistence Integration Tests *(Verified)*
+
+- **Milestone:** 2 — Vector Store (`tests/unit/vector_store/test_chroma_store.py`)
+- **Command Executed:** `.venv/bin/python -m pytest -v tests/unit/vector_store/`
+- **Test Objective:** Verify `ChromaVectorStore` initialization, cosine HNSW space, model/dimension compatibility checks, deterministic IDs, repeatable upserts, similarity search ordering, `where` filtering, `delete_by_source`, `count`, `close`, and persistence across close/reopen using `tmp_path`-backed ChromaDB.
+- **Actual Output Summary:** `13 passed, 0 failed` in `1.69s`
+- **Passed:** 13 | **Failed:** 0 | **Skipped:** 0 | **Warnings:** 0
+- **Final Verification Status:** **Tested / Passed**
+
+### Run 2-C: Full Phase 2 Regression Suite *(Verified)*
+
+- **Milestone:** Phase 2 Complete (`13` smoke + `26` ingestion + `95` chunking + `12` embeddings + `13` vector store = `159` total)
+- **Command Executed:** `.venv/bin/python -m pytest -v`
+- **Actual Output Summary:** `159 passed, 0 failed, 5 warnings` in `1.30s`
+- **Passed:** 159 | **Failed:** 0 | **Skipped:** 0
+- **Warnings:** 5 non-fatal PyMuPDF/SWIG `DeprecationWarning`s (`SwigPyPacked`, `SwigPyObject`, `swigvarlink`).
+- **Final Verification Status:** **Tested / Passed**
+
+---
+
+## Milestone 2 (Manual Verification) — Real Model & ChromaDB Persistence Smoke Tests
+
+- **Real Embedding Model Smoke Test:**
+  - Loaded `sentence-transformers/multi-qa-MiniLM-L6-cos-v1` (`384` dimensions) via `SentenceTransformerEmbedder`.
+  - Verified one-document output shape `(1, 384)` and `get_embedding_dimension()` usage without the deprecated `get_sentence_embedding_dimension()` `FutureWarning` (PyTorch macOS redirect note and HF unauthenticated-request warning may still appear and are non-fatal).
+- **Real Embedding + ChromaDB Integration Test:**
+  - Embedded `4` chunks with the real model, inserted into ChromaDB, ran similarity search (`3` results returned), closed and reopened the database, and confirmed all `4` stored records remained available and searchable.
+  - **Scope Caveat:** This verified integration and persistence only, not formal semantic retrieval-quality evaluation.
+- **Final Verification Status:** **Manually Verified**

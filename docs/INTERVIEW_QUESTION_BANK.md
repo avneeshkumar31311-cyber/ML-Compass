@@ -390,3 +390,23 @@ Comprehensive interview preparation guide grounded in the actual **ML Compass** 
 ### Advanced Follow-up
 - **Q: Why did Phase 1.2 choose character-based chunking over token-based chunking, and when would you revisit that choice?**
   - **Answer:** Character-based chunking requires zero external tokenizer dependencies and avoids coupling to a specific model before Phase 2 selects the embedding model. Once Sentence Transformers / ChromaDB and RAG evaluation (Hit Rate@k, MRR, faithfulness) are in place, chunk size/overlap or token-aware splitting can be tuned empirically.
+
+---
+
+## 19. Phase 2 — Embeddings and Persistent Vector Store Q&A
+
+### Basic
+- **Q: What are sentence embeddings, and what model/dimensions does ML Compass use in Phase 2?**
+  - **Answer:** Sentence embeddings map text into fixed-length dense vectors where semantically similar texts lie close together. ML Compass uses `sentence-transformers/multi-qa-MiniLM-L6-cos-v1` (`384` dimensions, `float32`, `512` max word-piece tokens, `cpu` default) wrapped in `SentenceTransformerEmbedder`.
+- **Q: Why normalize embeddings (`normalize_embeddings=True`) when using cosine distance?**
+  - **Answer:** L2-normalizing vectors to unit length makes cosine similarity invariant to vector magnitude and numerically identical to the dot product, ensuring consistent distance ranking across chunks and queries.
+
+### Intermediate
+- **Q: Why does `SentenceTransformerEmbedder` load the model lazily and support `model=` injection?**
+  - **Answer:** Lazy loading inside `_get_model()` avoids importing `sentence_transformers` or downloading weights on module import. Optional `model=` injection lets the `12` unit tests verify shapes, `InputTooLongError`, and `InvalidEmbeddingError` offline in `0.07s`.
+- **Q: Why does `ChromaVectorStore` use external embeddings (`embedding_function=None`) and deterministic chunk IDs (`{source}::p{page_number}::c{chunk_index}`)?**
+  - **Answer:** Supplying vectors from `SentenceTransformerEmbedder` ensures documents and queries share the exact same model, normalization, and token-length validation (`get_embedding_dimension()`). Deterministic IDs make `upsert_chunks()` idempotent—re-ingesting a file updates records instead of duplicating them—while collection metadata (`CollectionCompatibilityError`) prevents mixing incompatible models or dimensions.
+
+### Advanced Follow-up
+- **Q: Why is a passing 4-chunk ChromaDB persistence test not the same as retrieval-quality evaluation?**
+  - **Answer:** Embedding 4 chunks, searching, closing, and reopening `ChromaVectorStore` proves end-to-end persistence and API integration, not that `multi-qa-MiniLM-L6-cos-v1` ranks technical ML queries accurately. Retrieval quality requires a labeled evaluation set measuring Hit Rate@k, MRR, and Recall@k (planned for Phase 3+).

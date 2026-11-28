@@ -31,32 +31,39 @@ Technical learning materials are scattered across documents and resources. ML Co
   - Conservative text normalization (`normalize_text`) preserving case, punctuation, mathematical symbols, and technical terminology
   - Page-isolated character-based chunking (`chunk_pages`) with configurable `chunk_size=1500` and `chunk_overlap=200`, natural boundary preference (paragraph → line → sentence → whitespace → hard cut), and word-aligned overlap starts
   - Immutable `TextChunk` dataclass preserving `source`, one-indexed `page_number`, and per-page one-indexed `chunk_index`
+- **Local semantic embeddings module (`src/ml_compass/embeddings/`)**:
+  - Lazy-loading `SentenceTransformerEmbedder` using `sentence-transformers/multi-qa-MiniLM-L6-cos-v1` (`384`-dim, normalized `float32` vectors, `512`-token max sequence length, CPU default)
+  - Separate document and query encoding (`encode_document` / `encode_query`), sequence-length validation, and model injection for offline unit testing
+- **Persistent vector store module (`src/ml_compass/vector_store/`)**:
+  - `ChromaVectorStore` backed by ChromaDB `PersistentClient` at `storage/chroma` (collection `ml_compass_chunks`, cosine HNSW space, excluded from Git via `.gitignore`)
+  - Stores external embeddings with deterministic chunk IDs (`{source}::p{page_number}::c{chunk_index}`), chunk text, and source/page/chunk metadata; validates model/dimension compatibility on reopen
+- **Automated verification**:
+  - Phase 1 (PDF ingestion and chunking) and Phase 2 (embeddings and persistent ChromaDB vector store) implementation and QA are complete, with **159 passed** tests (`13` smoke, `26` ingestion, `95` chunking, `12` embeddings, `13` vector store)
 
 ### Planned Features (Not Yet Implemented)
 
-- Streamlit PDF upload UI integration
-- Semantic embeddings
-- Vector database integration
-- Hybrid retrieval
-- RAG-based question answering
-- Source citations
-- Interview quiz generation
-- RAG evaluation dashboard
+*(The end-to-end RAG application is not yet wired for interactive use.)*
+
+- Retrieval module and retrieval-quality evaluation
+- LLM-powered RAG question answering (Gemini API)
+- Source and page citations in generated answers
+- Streamlit PDF upload and chat UI integration
+- Interview quiz generation and RAG evaluation dashboard
 
 ## Technology Stack
 
-### Currently Installed Foundation Dependencies
+### Currently Installed Dependencies
 
 - **Python** `3.12.7` (configured via `pyenv` and `.venv`)
-- **Streamlit** (web UI foundation)
-- **PyMuPDF** (installed for future PDF parsing)
-- **python-dotenv** (installed for environment configuration)
-- **pytest** (installed for upcoming test suites)
+- **Streamlit** `1.67.0` (web UI foundation)
+- **PyMuPDF** `2.2` (PDF parsing and text extraction)
+- **Sentence Transformers** `6.3.0` (`sentence-transformers/multi-qa-MiniLM-L6-cos-v1` local embeddings)
+- **ChromaDB** `1.5.9` (persistent vector store at `storage/chroma`)
+- **python-dotenv** `1.2.4` (environment configuration)
+- **pytest** `9.2.0` (automated test suites)
 
 ### Planned Stack Additions
 
-- **Sentence Transformers** (semantic embeddings)
-- **ChromaDB** (vector database)
 - **Gemini API** (LLM generation)
 
 ## Project Structure
@@ -74,11 +81,20 @@ ML-Compass/
 │       │   ├── models.py
 │       │   ├── pdf_loader.py
 │       │   └── pdf_validator.py
-│       └── chunking/
+│       ├── chunking/
+│       │   ├── __init__.py
+│       │   ├── models.py
+│       │   ├── text_chunker.py
+│       │   └── text_preprocessor.py
+│       ├── embeddings/
+│       │   ├── __init__.py
+│       │   ├── exceptions.py
+│       │   └── sentence_transformer.py
+│       └── vector_store/
 │           ├── __init__.py
-│           ├── models.py
-│           ├── text_chunker.py
-│           └── text_preprocessor.py
+│           ├── chroma_store.py
+│           ├── exceptions.py
+│           └── models.py
 ├── tests/
 │   ├── test_smoke.py
 │   └── unit/
@@ -86,11 +102,17 @@ ML-Compass/
 │       │   ├── __init__.py
 │       │   ├── test_pdf_loader.py
 │       │   └── test_pdf_validator.py
-│       └── chunking/
+│       ├── chunking/
+│       │   ├── __init__.py
+│       │   ├── test_models.py
+│       │   ├── test_text_chunker.py
+│       │   └── test_text_preprocessor.py
+│       ├── embeddings/
+│       │   ├── __init__.py
+│       │   └── test_sentence_transformer.py
+│       └── vector_store/
 │           ├── __init__.py
-│           ├── test_models.py
-│           ├── test_text_chunker.py
-│           └── test_text_preprocessor.py
+│           └── test_chroma_store.py
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── ARCHITECTURE_DECISIONS.md

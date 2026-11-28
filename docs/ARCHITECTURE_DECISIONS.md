@@ -116,3 +116,24 @@ This document tracks key technical and architectural decisions made during the d
   - Sentence boundary detection uses simple punctuation + space heuristics (`". "`, `"! "`, `"? "`), so abbreviations like `Fig. 2` can act as sentence boundaries.
   - Token-based chunking is intentionally deferred until embedding-model selection and retrieval evaluation.
 - **Consequences:** Clean, deterministic, stdlib-only chunking with unambiguous `(source, page_number, chunk_index)` provenance and readable word-aligned overlaps ready for Phase 2 indexing.
+
+---
+
+## ADR-007: Local Baseline Embeddings (`multi-qa-MiniLM-L6-cos-v1`) and External-Vector ChromaDB Persistence
+
+- **Date:** 2026-11-28
+- **Status:** Accepted
+- **Context:** Phase 2 requires local semantic embedding generation and persistent vector storage without coupling to external embedding APIs, while preserving full `TextChunk` provenance and preventing incompatible vectors from mixing in the same collection.
+- **Decision:**
+  - Use `sentence-transformers==6.3.0` with `sentence-transformers/multi-qa-MiniLM-L6-cos-v1` (`384`-dim, normalized `float32`, `512` max word-piece tokens, `cpu` default) wrapped in a lazy-loading `SentenceTransformerEmbedder` supporting model injection for offline unit tests and `get_embedding_dimension()`.
+  - Use `chromadb==1.5.9` (`PersistentClient` at `storage/chroma/`, collection `ml_compass_chunks`, `"hnsw:space": "cosine"`) with `embedding_function=None` so all vectors are supplied externally by `SentenceTransformerEmbedder`.
+  - Store `embedding_model_name` and `embedding_dimension` in collection metadata and validate compatibility on reopen (`CollectionCompatibilityError`).
+  - Use deterministic chunk IDs (`{source}::p{page_number}::c{chunk_index}`) and keep `storage/chroma/` excluded from Git via `.gitignore`.
+- **Alternatives Considered:**
+  - **Chroma's built-in default embedding function:** Couples storage to Chroma's internal ONNX model and hides model configuration/token validation.
+  - **FAISS / in-memory index:** Lacks built-in metadata filtering and persistent collection management out of the box.
+  - **Committing `storage/chroma/` to Git:** Bloats repository history with binary SQLite/HNSW index files derived from local documents.
+- **Limitations:**
+  - `multi-qa-MiniLM-L6-cos-v1` is a general semantic baseline; retrieval quality on ML-specific documents is not yet evaluated.
+  - Inputs exceeding `512` tokens raise `InputTooLongError` rather than silently truncating.
+- **Consequences:** Fast imports, offline unit testability, repeatable idempotent upserts, and safe local persistence ready for Phase 3 retrieval and evaluation.
