@@ -14,20 +14,19 @@ Permanent engineering, architecture, testing, and interview-readiness record for
 
 ---
 
-## Current Milestone Status — Phase 3.1 Complete (Dense Retrieval Service)
+## Current Milestone Status — Phase 3.2 Complete (Retrieval Evaluation & Controlled Benchmark)
 
 - **Phase 1 (Ingestion & Chunking):** Completed, tested (`134` tests), committed (`4ae02de`), and pushed to GitHub.
 - **Phase 2 (Embeddings & Persistent Vector Store):** Completed, tested (`159` total tests), committed (`cf41153`), and pushed to GitHub.
-- **Phase 3.1 (Dense Retrieval Service):** Implementation, defensive validation, automated QA, and real-model smoke test completed (`src/ml_compass/retrieval/`).
-- **Automated Testing:** Passed (**198 passed, 0 failed**, `5` non-fatal PyMuPDF/SWIG `DeprecationWarning`s):
-  - Smoke tests: `13`
-  - PDF ingestion tests: `26`
-  - Chunking tests: `95`
-  - Embedding tests: `12`
-  - Vector store tests: `13`
-  - Retrieval tests: `39` (`24` in `test_models.py` + `15` in `test_dense_retriever.py`, `0` warnings)
-- **Real-Model Retrieval Smoke Test:** Passed (`SentenceTransformerEmbedder -> DenseRetriever -> ChromaVectorStore` with `sentence-transformers/multi-qa-MiniLM-L6-cos-v1`, `384`-dim, 4 synthetic chunks across `optimization.pdf`, `deep_learning.pdf`, `trees.pdf`; top 3 results ranked accurately and `source="optimization.pdf"` returned 2 matches; temporary ChromaDB cleaned up). *Note: Demonstrates integration on a small synthetic example, not formal retrieval-quality evaluation.*
-- **Upcoming:** Phase 3.2 (Retrieval-quality evaluation) and Phase 3.3 (Gemini grounded Q&A & source/page citations).
+- **Phase 3.1 (Dense Retrieval Service):** Completed, tested (`198` total tests), committed (`38d2518`), and pushed to GitHub.
+- **Phase 3.2 (Retrieval Evaluation Framework & Controlled Benchmark):** Implementation, QA, and real-model benchmark execution completed (`src/ml_compass/evaluation/`, `data/evaluation/retrieval_benchmark.json`, `scripts/run_retrieval_benchmark.py`). *Note: Phase 3 overall is not yet complete; Phase 3.3 (Gemini grounded Q&A & citations) is upcoming.*
+- **Automated Testing:** Passed (**288 passed, 0 failed**, `5` existing non-fatal PyMuPDF/SWIG `DeprecationWarning`s):
+  - Smoke tests: `13` | Ingestion: `26` | Chunking: `95` | Embeddings: `12` | Vector store: `13` | Retrieval: `39`
+  - Evaluation (`tests/unit/evaluation/`): `90` (`75` framework tests + `15` benchmark QA tests)
+- **Real Benchmark Execution (`python -m scripts.run_retrieval_benchmark`, exit code `0`, temporary ChromaDB):**
+  - `K=3`: `Precision@3=0.3333`, `Recall@3=1.0000`, `MRR@3=1.0000`, `Hit Rate@3=1.0000`
+  - `K=5`: `Precision@5=0.2000`, `Recall@5=1.0000`, `MRR@5=1.0000`, `Hit Rate@5=1.0000`
+  - All `12` queries retrieved their single labelled relevant chunk at rank `1`; Precision decreases with `K` because each query has one relevant chunk. *Controlled synthetic development benchmark only, not representative real-world evidence.*
 
 ---
 
@@ -66,10 +65,11 @@ Permanent engineering, architecture, testing, and interview-readiness record for
 | Vector store unit/integration tests (`tests/unit/vector_store/`) | **Implemented & Tested** | 13 tests passing using `tmp_path`-backed ChromaDB |
 | Dense retrieval service (`src/ml_compass/retrieval/`) | **Implemented, Tested & Smoke-Verified** | `DenseRetriever`, `RetrievedChunk` (defensive numeric validation), `RetrievalError` |
 | Retrieval unit/integration tests (`tests/unit/retrieval/`) | **Implemented & Tested** | 39 tests passing (`24` model validation + `15` retriever/ChromaDB tests) |
+| Retrieval evaluation framework (`src/ml_compass/evaluation/`) | **Implemented & Tested** | `Precision@K`, `Recall@K`, `MRR@K`, `Hit Rate@K`, `RetrievalEvaluator` (`75` framework tests) |
+| Controlled ML benchmark & runner (`data/evaluation/`, `scripts/`) | **Implemented, Tested & Executed** | `28` synthetic chunks, `12` queries, `15` benchmark QA tests (`90` eval tests total), temp ChromaDB |
 | PDF upload UI wiring in `app.py` | **Not Yet Implemented (Planned)** | `app.py` does not expose `st.file_uploader` yet |
-| Retrieval-quality evaluation (Phase 3.2) | **Not Yet Implemented (Planned)** | Hit Rate@k, MRR, Recall@k evaluation harness |
+| Gemini RAG Q&A & citations (Phase 3.3) | **Not Yet Implemented (Planned)** | `.env.example` defines keys, no API client implemented yet |
 | Hybrid retrieval & reranking | **Not Yet Implemented (Planned)** | Dense + lexical/hybrid ranking and reranking |
-| Gemini RAG Q&A & citations | **Not Yet Implemented (Planned)** | `.env.example` defines keys, no API client implemented yet |
 | OCR for scanned PDFs | **Not Yet Implemented (Planned)** | Scanned PDFs raise `NoExtractableTextError` |
 | Interview quiz & RAG evaluation dashboard | **Not Yet Implemented (Planned)** | Scheduled for later phases |
 
@@ -115,7 +115,8 @@ Permanent engineering, architecture, testing, and interview-readiness record for
   3. `5bd1823` — `feat: add PDF ingestion pipeline and project documentation`
   4. `4ae02de` — `feat: complete Phase 1 PDF ingestion and chunking`
   5. `cf41153` — `feat: add embeddings and persistent vector store` (Phase 2 committed & pushed)
-- **Uncommitted Working Tree (as of this memo):** Phase 3.1 dense retrieval (`src/ml_compass/retrieval/`), retrieval tests (`tests/unit/retrieval/`), updated `README.md`, and Phase 3.1 `docs/` updates await review and commit. `storage/chroma/` remains excluded by `.gitignore`.
+  6. `38d2518` — `feat: add dense retrieval service` (Phase 3.1 committed & pushed)
+- **Uncommitted Working Tree (as of this memo):** Phase 3.2 evaluation (`src/ml_compass/evaluation/`), controlled benchmark (`data/evaluation/retrieval_benchmark.json`, `scripts/run_retrieval_benchmark.py`), evaluation & benchmark tests (`tests/unit/evaluation/`), and Phase 3.2 `docs/`/`README.md` updates await review and commit. `storage/chroma/` remains excluded by `.gitignore`.
 - **Branching/Commit Discipline:** Changes are implemented in clean phases (Dev -> Automated QA -> Manual Verification -> Documentation) without committing unverified secrets, `.venv`, uploads, or test artifacts.
 
 ---
@@ -221,7 +222,8 @@ ML-Compass/
    - *Defect 2 (Mid-word overlap start):* `end - chunk_overlap` previously landed mid-word (e.g., `odel` instead of `model`). Fixed by adding `_align_overlap_start()` to step back to a complete word start when possible while strictly enforcing `chunk_size` and forward progress.
    - Verified full 134-test regression suite (`134 passed, 5 warnings` in `0.66s`) and manual two-page PDF-to-chunks integration (`2` pages -> `4` chunks).
 9. **Milestone 2 — Embeddings & Persistent Vector Store:** Added `sentence-transformers==6.3.0` and `chromadb==1.5.9` to `requirements.txt` (verified via `python -m pip check`); implemented `src/ml_compass/embeddings/` (`SentenceTransformerEmbedder`, custom exceptions, `get_embedding_dimension()`) and `src/ml_compass/vector_store/` (`ChromaVectorStore`, `VectorSearchResult`, custom exceptions); added `25` unit/integration tests (`12` embeddings + `13` vector store); verified `159 passed, 0 failed`, real-model smoke test, manual 4-chunk ChromaDB persistence test, and committed in `cf41153`.
-10. **Milestone 3.1 — Dense Retrieval Service:** Implemented `src/ml_compass/retrieval/` (`DenseRetriever`, `RetrievedChunk`, `RetrievalError`, `InvalidRetrievalRequestError`), hardened `RetrievedChunk.__post_init__()` (finite real-number checks, `OverflowError -> ValueError`, boolean rejection, `math.isclose` tolerance `1e-9`), added `39` tests (`24` model validation + `15` retriever/ChromaDB tests), verified `198 passed, 0 failed`, and ran real-model retrieval smoke test (`SentenceTransformerEmbedder -> DenseRetriever -> ChromaVectorStore`).
+10. **Milestone 3.1 — Dense Retrieval Service:** Implemented `src/ml_compass/retrieval/` (`DenseRetriever`, `RetrievedChunk`), hardened `RetrievedChunk.__post_init__()`, added `39` tests, verified `198 passed, 0 failed`, and committed in `38d2518`.
+11. **Milestone 3.2 — Retrieval Evaluation & Controlled Benchmark:** Implemented `src/ml_compass/evaluation/` (`75` framework tests), created `data/evaluation/retrieval_benchmark.json` (`28` chunks, `12` queries) and `scripts/run_retrieval_benchmark.py` (`15` QA tests), fixed loader validation/duplicate/CLI path issues, verified `288 passed, 0 failed`, and ran the real benchmark (`K=3` & `K=5`, exit code `0`).
 
 ---
 
@@ -275,17 +277,17 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module diagram and data flow
 - **Unverified Complex Layouts:** Real-world multi-column papers, mathematical formulas, and dense tables have not yet been manually verified (only programmatic PyMuPDF fixtures were tested).
 - **Mid-Stream Page Corruption & File Permissions:** `load_page` `FileDataError` handling and OS-level `PermissionError` on unreadable `.pdf` files are not yet exercised by dedicated unit tests.
 - **Upstream PyMuPDF/SWIG Warnings:** Python 3.12 emits 5 non-fatal `DeprecationWarning`s (`SwigPyPacked`, `SwigPyObject`, `swigvarlink`) when importing `pymupdf`.
-- **Uncommitted Changes:** Phase 3.1 (`src/ml_compass/retrieval/`, `tests/unit/retrieval/`, updated `README.md`, and Phase 3.1 `docs/` updates) remains uncommitted in the local working tree pending user review. Phase 1 (`4ae02de`) and Phase 2 (`cf41153`) are committed and pushed to GitHub.
+- **Uncommitted Changes:** Phase 3.2 (`src/ml_compass/evaluation/`, `data/evaluation/`, `scripts/`, `tests/unit/evaluation/`, updated `README.md`, and Phase 3.2 `docs/` updates) remains uncommitted in the local working tree pending user review. Phases 1 (`4ae02de`), 2 (`cf41153`), and 3.1 (`38d2518`) are committed and pushed to GitHub.
 
 ---
 
 ## 13. Future Roadmap
 
-1. **Phase 1 — Ingestion & Chunking (COMPLETED):** PDF validation, PyMuPDF extraction, conservative text normalization, and page-aware chunking (`134` tests).
+1. **Phase 1 — Ingestion & Chunking (COMPLETED):** PDF validation, PyMuPDF extraction, conservative text normalization, and page-aware chunking (`134` tests, `4ae02de`).
 2. **Phase 2 — Embeddings & Vector Store (COMPLETED):** `SentenceTransformerEmbedder` (`multi-qa-MiniLM-L6-cos-v1`, `384`-dim) and persistent `ChromaVectorStore` (`storage/chroma/`, `159` tests, `cf41153`).
-3. **Phase 3.1 — Dense Retrieval Service (COMPLETED):** `DenseRetriever`, `RetrievedChunk` with defensive validation, `198/198` tests passing, and real-model retrieval smoke test.
-4. **Phase 3.2 — Retrieval-Quality Evaluation (UPCOMING):** Benchmark retrieval accuracy (`Hit Rate@k`, `MRR`, `Recall@k`) on curated ML queries.
-5. **Phase 3.3 — Gemini Grounded Q&A & Citations (UPCOMING):** Integrate Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) with source/page-cited RAG responses.
+3. **Phase 3.1 — Dense Retrieval Service (COMPLETED):** `DenseRetriever`, `RetrievedChunk`, `198` tests (`38d2518`).
+4. **Phase 3.2 — Retrieval Evaluation & Controlled Benchmark (COMPLETED):** `src/ml_compass/evaluation/`, `28`-chunk / `12`-query benchmark, `288/288` tests passing, real benchmark `Recall@3=1.0000`, `MRR@3=1.0000`.
+5. **Phase 3.3 — Gemini Grounded Q&A & Citations (UPCOMING):** Integrate Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) with source/page-cited RAG responses (Phase 3 overall remains in progress).
 6. **Phase 4 — Streamlit Interactive UI:** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A chat into `app.py`.
 7. **Phase 5 — Study & Evaluation Workflows:** Add interview quiz generation, hybrid retrieval/reranking if needed, and end-to-end RAG evaluation metrics.
 
@@ -293,6 +295,6 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module diagram and data flow
 
 ## 14. Interview Preparation Strategy
 
-1. **Ground Every Answer in Code:** Practice explaining why `validate_pdf_file` and `extract_pdf_pages` are separated, why `ExtractedPage`, `TextChunk`, and `RetrievedChunk` are `frozen=True`, how `try...finally` guarantees `document.close()`, how `_align_overlap_start()` prevents mid-word overlap splits, why `SentenceTransformerEmbedder` loads lazily and checks token length, how `ChromaVectorStore` enforces compatibility and deterministic IDs, and how `DenseRetriever` + `RetrievedChunk` enforce dependency injection and numerical consistency (`1e-9` tolerance, `OverflowError -> ValueError`).
-2. **Distinguish Implemented vs. Planned Honestly:** Be explicit in interviews about what is already built and tested (foundation UI + PDF ingestion + text preprocessing & chunking + local embeddings + persistent ChromaDB + dense retrieval service, 198 tests: 13 smoke + 26 ingestion + 95 chunking + 12 embeddings + 13 vector store + 39 retrieval) versus what is planned (retrieval-quality evaluation, hybrid retrieval/reranking, Gemini RAG Q&A, Streamlit upload/chat UI, quiz workflows).
+1. **Ground Every Answer in Code:** Practice explaining why `validate_pdf_file` and `extract_pdf_pages` are separated, why `ExtractedPage`, `TextChunk`, `RetrievedChunk`, and `EvaluationQuery` are `frozen=True`, how `_align_overlap_start()` prevents mid-word overlap splits, why `SentenceTransformerEmbedder` loads lazily, how `ChromaVectorStore` enforces compatibility, how `DenseRetriever` + `RetrievedChunk` validate scores, and why `Precision@K` divides by `K` even when fewer results are returned or when `K=5` vs `K=3` on single-relevant-chunk queries.
+2. **Distinguish Implemented vs. Planned Honestly:** Be explicit in interviews about what is already built and tested (foundation UI + PDF ingestion + chunking + embeddings + ChromaDB + dense retrieval + retrieval evaluation & controlled benchmark, 288 tests) versus what is planned (Gemini RAG Q&A & citations in Phase 3.3, real-world corpus evaluation, hybrid retrieval/reranking, Streamlit upload/chat UI, quiz workflows).
 3. **Use the Question Bank:** Drill the tiered questions (Basic -> Intermediate -> Advanced -> Debugging) in [INTERVIEW_QUESTION_BANK.md](INTERVIEW_QUESTION_BANK.md) and review trade-offs in [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md).

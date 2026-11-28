@@ -240,3 +240,44 @@ Permanent record of automated and manual verification runs for **ML Compass**.
 - **Source Filter Check:** `source="optimization.pdf"` returned `2` matching results; all distances/similarities were finite, ranks sequential (`1, 2, 3`), and provenance preserved.
 - **Scope Caveat:** Demonstrates real-model integration and sensible retrieval on a small synthetic example; **not** a formal retrieval-quality evaluation or representative benchmark.
 - **Final Verification Status:** **Manually Verified**
+
+---
+
+## Milestone 3.2 — Retrieval Evaluation Framework & Controlled Benchmark
+
+### Run 3.2-A: Evaluation Framework & Benchmark QA Suite *(Verified)*
+
+- **Milestone:** 3.2 — Evaluation (`tests/unit/evaluation/`: `41` in `test_models.py` + `27` in `test_retrieval_metrics.py` + `7` in `test_retrieval_evaluator.py` = `75` framework tests; plus `15` in `test_retrieval_benchmark.py` = `90` evaluation tests)
+- **Commands Executed:**
+  - `.venv/bin/python -m pytest -v tests/unit/evaluation/test_retrieval_benchmark.py` -> `15 passed, 0 failed, 0 warnings` in `0.43s`
+  - `.venv/bin/python -m pytest -q tests/unit/evaluation` -> `90 passed, 0 failed, 0 warnings` in `0.36s`
+- **Passed:** 90 | **Failed:** 0 | **Skipped:** 0 | **Warnings:** 0
+- **Final Verification Status:** **Tested / Passed**
+
+### Run 3.2-B: Full Phase 3.2 Regression Suite *(Verified)*
+
+- **Milestone:** Phase 3.2 Complete (`13` smoke + `26` ingestion + `95` chunking + `12` embeddings + `13` vector store + `39` retrieval + `90` evaluation = `288` total)
+- **Command Executed:** `.venv/bin/python -m pytest -q`
+- **Actual Output Summary:** `288 passed, 0 failed, 5 warnings` in `1.40s`
+- **Passed:** 288 | **Failed:** 0 | **Skipped:** 0
+- **Warnings:** 5 existing non-fatal PyMuPDF/SWIG `DeprecationWarning`s (`SwigPyPacked`, `SwigPyObject`, `swigvarlink`).
+- **Final Verification Status:** **Tested / Passed**
+
+---
+
+## Milestone 3.2 (Manual Verification) — Controlled Real-Model Retrieval Benchmark
+
+- **Command Executed:** `python -m scripts.run_retrieval_benchmark` (exit code `0`)
+- **Configuration:** `sentence-transformers/multi-qa-MiniLM-L6-cos-v1` (`384`-dim) + temporary ChromaDB (`tempfile.TemporaryDirectory()`; existing `storage/chroma/` untouched)
+- **Dataset:** `data/evaluation/retrieval_benchmark.json` (`28` synthetic ML chunks, `12` queries covering `12` ML topics)
+- **Verified Results:**
+
+| Metric | K=3 | K=5 |
+|---|---:|---:|
+| Precision | 0.3333 | 0.2000 |
+| Recall | 1.0000 | 1.0000 |
+| MRR | 1.0000 | 1.0000 |
+| Hit Rate | 1.0000 | 1.0000 |
+
+- **Interpretation & Scope Caveat:** All `12` queries retrieved their single labelled relevant chunk at rank `1`. Precision decreases with `K` (`1/3 = 0.3333` -> `1/5 = 0.2000`) because each query has only one labelled relevant chunk. This is a small controlled synthetic development benchmark, **not** representative real-world evidence.
+- **Final Verification Status:** **Manually Verified**

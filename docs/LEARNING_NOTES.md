@@ -297,3 +297,12 @@ Both are complementary: automated tests guard against regressions; manual testin
 - **Cosine Distance vs. Cosine Similarity:** ChromaDB returns cosine distance (smaller = closer match); `RetrievedChunk` derives `similarity_score = 1.0 - distance` as a readable cosine-similarity metric—not a probability or calibrated confidence score.
 - **Top-K & Metadata Filtering:** `top_k` caps returned results while `where={"source": source}` restricts search to a single document without re-embedding anything.
 - **Immutable Result Models & Defensive Numerical Validation:** `RetrievedChunk` (`frozen=True, slots=True`) rejects `NaN`, `±inf`, booleans (which subclass `int` in Python), `OverflowError` on huge integers (`10**400` -> `ValueError`), and inconsistent `distance`/`similarity_score` pairs via `math.isclose(..., rel_tol=1e-9, abs_tol=1e-9)`.
+
+### Phase 3.2: Retrieval Evaluation & Controlled Benchmark Notes (2026-11-28 — Evaluation)
+- **Four Core IR Metrics:**
+  - **Precision@K:** Unique relevant hits in top-K divided by `K` (even if fewer than `K` results return). On queries with only 1 relevant chunk, ideal `Precision@3` is `1/3 = 0.3333` and `Precision@5` is `1/5 = 0.2000`—so Precision naturally drops as `K` increases.
+  - **Recall@K:** Unique relevant hits in top-K divided by total labeled relevant IDs (`1.0000` when all labeled chunks appear in top-K).
+  - **MRR@K:** `1 / rank` of the *first* relevant chunk (`1.0000` when rank 1 is relevant; `0.0` if none in top-K).
+  - **Hit Rate@K:** `1.0` if at least one relevant chunk appears in top-K, else `0.0`.
+- **Duplicate Protection:** Repeated chunk IDs in retrieved lists are deduplicated (`dict.fromkeys`) for Precision/Recall while preserving original rank positions for MRR.
+- **Controlled Synthetic Benchmark vs. Real-World Corpus:** Achieving `MRR=1.0000` on 28 clean synthetic chunks confirms baseline embedding/retrieval alignment on paraphrased definitions, not real-world PDF performance across noisy layouts or long textbooks.

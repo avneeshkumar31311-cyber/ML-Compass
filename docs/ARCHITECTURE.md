@@ -1,10 +1,10 @@
 # Architecture Overview
 
 > **Status Summary:**
-> - **Implemented & Tested:** Application foundation (`app.py`, `tests/test_smoke.py` [13 tests]), PDF Document Ingestion (`src/ml_compass/ingestion/` [26 tests]), Text Preprocessing & Chunking (`src/ml_compass/chunking/` [95 tests]), Local Embeddings (`src/ml_compass/embeddings/` [12 tests]), Persistent Vector Store (`src/ml_compass/vector_store/` [13 tests]), and Dense Retrieval Service (`src/ml_compass/retrieval/` [39 tests]). Full regression suite: `198 passed, 0 failed` (`5` non-fatal PyMuPDF/SWIG `DeprecationWarning`s).
-> - **Manually Verified:** Phase 1 PDF-to-chunks integration, real `multi-qa-MiniLM-L6-cos-v1` embedding smoke test (`(1, 384)`), 4-chunk ChromaDB persistence integration test, and real-model dense retrieval smoke test (`SentenceTransformerEmbedder -> DenseRetriever -> ChromaVectorStore`).
-> - **Not Supported / Unverified:** OCR for scanned PDFs, complex real-world PDF layouts, and formal retrieval-quality evaluation.
-> - **Planned (Not Yet Implemented):** Retrieval-quality evaluation (Phase 3.2), Gemini Q&A & source/page citations (Phase 3.3), hybrid retrieval & reranking, Streamlit upload/chat UI wiring, and quiz workflows.
+> - **Implemented & Tested:** Application foundation (`app.py`, `tests/test_smoke.py` [13 tests]), PDF Document Ingestion (`src/ml_compass/ingestion/` [26 tests]), Text Preprocessing & Chunking (`src/ml_compass/chunking/` [95 tests]), Local Embeddings (`src/ml_compass/embeddings/` [12 tests]), Persistent Vector Store (`src/ml_compass/vector_store/` [13 tests]), Dense Retrieval Service (`src/ml_compass/retrieval/` [39 tests]), and Retrieval Evaluation Framework & Controlled Benchmark (`src/ml_compass/evaluation/`, `data/evaluation/`, `scripts/` [90 tests]). Full regression suite: `288 passed, 0 failed` (`5` non-fatal PyMuPDF/SWIG `DeprecationWarning`s).
+> - **Manually Verified:** Phase 1 PDF-to-chunks integration, real `multi-qa-MiniLM-L6-cos-v1` embedding smoke test, 4-chunk ChromaDB persistence integration test, real-model dense retrieval smoke test, and Phase 3.2 controlled benchmark (`python -m scripts.run_retrieval_benchmark` exited `0`; `Recall@3=1.0000`, `MRR@3=1.0000`, `Hit Rate@3=1.0000`, `Precision@3=0.3333`; `Precision@5=0.2000` in temporary ChromaDB).
+> - **Not Supported / Unverified:** OCR for scanned PDFs, complex real-world PDF layouts, and representative real-world PDF benchmark evaluation.
+> - **Planned (Not Yet Implemented):** Gemini Q&A & source/page citations (Phase 3.3 — Phase 3 overall not yet complete), hybrid retrieval & reranking, Streamlit upload/chat UI wiring, and quiz workflows.
 > - **Detailed Verification Record:** [TEST_LOG.md](TEST_LOG.md) and [phase-1-1-pdf-ingestion-test-report.md](test-reports/phase-1-1-pdf-ingestion-test-report.md)
 
 ---
@@ -44,11 +44,20 @@ ML-Compass/
 │       │   ├── chroma_store.py
 │       │   ├── exceptions.py
 │       │   └── models.py
-│       └── retrieval/                  # Implemented, Tested & Smoke-Verified
+│       ├── retrieval/                  # Implemented, Tested & Smoke-Verified
+│       │   ├── __init__.py
+│       │   ├── dense_retriever.py
+│       │   ├── exceptions.py
+│       │   └── models.py
+│       └── evaluation/                 # Implemented, Tested & Benchmark-Verified
 │           ├── __init__.py
-│           ├── dense_retriever.py
 │           ├── exceptions.py
-│           └── models.py
+│           ├── models.py
+│           ├── retrieval_evaluator.py
+│           └── retrieval_metrics.py
+├── scripts/
+│   ├── __init__.py
+│   └── run_retrieval_benchmark.py      # Controlled benchmark runner (temp ChromaDB)
 ├── tests/
 │   ├── test_smoke.py                   # 13 smoke tests
 │   └── unit/
@@ -67,12 +76,21 @@ ML-Compass/
 │       ├── vector_store/               # 13 vector store tests (tmp_path ChromaDB)
 │       │   ├── __init__.py
 │       │   └── test_chroma_store.py
-│       └── retrieval/                  # 39 retrieval unit & integration tests
+│       ├── retrieval/                  # 39 retrieval unit & integration tests
+│       │   ├── __init__.py
+│       │   ├── test_dense_retriever.py
+│       │   └── test_models.py
+│       └── evaluation/                 # 90 evaluation & benchmark tests (75 framework + 15 benchmark)
 │           ├── __init__.py
-│           ├── test_dense_retriever.py
-│           └── test_models.py
+│           ├── test_models.py
+│           ├── test_retrieval_benchmark.py
+│           ├── test_retrieval_evaluator.py
+│           └── test_retrieval_metrics.py
 ├── docs/                               # Architecture, ADRs, memo, logs, interview bank
-├── data/uploads/                       # Reserved for future PDF uploads (git-ignored)
+├── data/
+│   ├── evaluation/
+│   │   └── retrieval_benchmark.json    # 28 synthetic ML chunks, 12 labeled queries
+│   └── uploads/                        # Reserved for future PDF uploads (git-ignored)
 ├── storage/                            # Reserved for future vector index persistence
 ├── .env.example
 ├── .gitignore
@@ -207,9 +225,17 @@ Structured TextChunk output (tuple[TextChunk, ...])
 - **`RetrievedChunk` & Score Semantics** (`models.py`): Immutable `@dataclass(frozen=True, slots=True)` storing `id`, `chunk`, one-indexed `rank` (`>= 1`), cosine `distance`, and `similarity_score` (`1.0 - distance`, a derived cosine similarity—not a probability or calibrated confidence score). `__post_init__` enforces finite real values (catching `OverflowError` on oversized integers as `ValueError`), rejects booleans, and checks `math.isclose(..., rel_tol=1e-9, abs_tol=1e-9)`.
 - **Exceptions** (`exceptions.py`): `RetrievalError` and `InvalidRetrievalRequestError`.
 
+### 3.7 Retrieval Evaluation Framework & Benchmark (`src/ml_compass/evaluation/`, `scripts/`) — *Implemented, Tested & Benchmark-Verified*
+
+- **Pure Metrics (`retrieval_metrics.py`):** Zero-dependency functions `precision_at_k`, `recall_at_k`, `reciprocal_rank_at_k`, `hit_rate_at_k`, and `calculate_retrieval_metrics` (deduplicating repeated retrieved IDs for Precision/Recall while preserving original rank for MRR).
+- **Models & Evaluator (`models.py`, `retrieval_evaluator.py`, `exceptions.py`):** `EvaluationQuery` (`query_id`, `query`, `relevant_chunk_ids: frozenset[str]`), `RetrievalMetrics`, `QueryEvaluationResult`, and `RetrievalEvaluationReport`; `RetrievalEvaluator(retriever).evaluate(queries, *, k=5)` calls `DenseRetriever.retrieve(query, top_k=k)` once per query and macro-averages equally.
+- **Controlled Benchmark (`data/evaluation/retrieval_benchmark.json`, `scripts/run_retrieval_benchmark.py`):** `28` synthetic ML chunks and `12` queries across `12` ML topics, evaluated at `K=3` and `K=5` in an isolated `tempfile.TemporaryDirectory()` ChromaDB (`storage/chroma/` untouched).
+
 ---
 
 ## 4. Future RAG Architecture *(Planned — Not Yet Implemented)*
+
+### Runtime RAG Pipeline
 
 ```text
 [Planned UI: Streamlit Upload & Chat]
@@ -227,19 +253,27 @@ Structured TextChunk output (tuple[TextChunk, ...])
 [Implemented: DenseRetriever (Phase 3.1)] ──▶ tuple[RetrievedChunk, ...]
         │
         ▼
-[Planned: Retrieval Evaluation (Phase 3.2) / Hybrid & Reranking]
-        │
-        ▼
 [Planned: Gemini API RAG Q&A + Citations (Phase 3.3)]
         │
         ▼
-[Planned: Quiz & Evaluation Dashboard]
+[Planned: Quiz & End-to-End Evaluation Dashboard]
+```
+
+### Separate Offline Retrieval Evaluation Harness
+
+```text
+[Benchmark Queries (EvaluationQuery)]
+        │
+        ▼
+[Implemented: RetrievalEvaluator (Phase 3.2)] ──(invokes & measures)──▶ [DenseRetriever]
+        │
+        ▼
+[RetrievalEvaluationReport (Precision@K, Recall@K, MRR@K, Hit Rate@K)]
 ```
 
 ### Planned Modules (Status: **Not Yet Implemented**)
 
-1. **Retrieval-Quality Evaluation (Phase 3.2):** Benchmark retrieval metrics (`Hit Rate@k`, `MRR`, `Recall@k`) on curated ML queries.
-2. **Generation & Grounded Citations (Phase 3.3):** Query Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) using retrieved `RetrievedChunk` context and cite `(source, page_number)`.
-3. **Hybrid Retrieval & Reranking:** Combine dense retrieval with lexical matching/reranking if evaluation shows gaps.
-4. **Streamlit Upload & Chat UI:** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A into `app.py`.
-5. **Study & Evaluation Workflows:** Generate ML interview quizzes and measure RAG groundedness quality.
+1. **Generation & Grounded Citations (Phase 3.3):** Query Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) using retrieved `RetrievedChunk` context and cite `(source, page_number)`.
+2. **Hybrid Retrieval & Reranking:** Combine dense retrieval with lexical matching/reranking if real-world evaluation shows gaps.
+3. **Streamlit Upload & Chat UI:** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A into `app.py`.
+4. **Study & Evaluation Workflows:** Generate ML interview quizzes and measure end-to-end RAG groundedness quality.

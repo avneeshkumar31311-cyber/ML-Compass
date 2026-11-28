@@ -40,19 +40,21 @@ Technical learning materials are scattered across documents and resources. ML Co
 - **Dense retrieval service (`src/ml_compass/retrieval/`)**:
   - `DenseRetriever` accepting injected `SentenceTransformerEmbedder` and `ChromaVectorStore` instances (`retrieve(query, *, top_k=5, source=None)`)
   - Embeds queries once via `embed_query()`, queries ChromaDB with optional exact `source` metadata filtering, and returns immutable, one-indexed `RetrievedChunk` results (`id`, `chunk`, `rank`, `distance`, `similarity_score = 1.0 - distance`) with defensive numerical validation
+- **Retrieval evaluation framework & controlled benchmark (`src/ml_compass/evaluation/`, `data/evaluation/`, `scripts/`)**:
+  - Pure IR metrics (`precision_at_k`, `recall_at_k`, `reciprocal_rank_at_k`, `hit_rate_at_k`, `calculate_retrieval_metrics`) and `RetrievalEvaluator`
+  - Controlled synthetic benchmark (`data/evaluation/retrieval_benchmark.json`: `28` chunks, `12` queries across `12` ML topics) runnable via `python -m scripts.run_retrieval_benchmark` using a temporary ChromaDB (`storage/chroma/` untouched)
 - **Automated verification**:
-  - Phase 1 (PDF ingestion and chunking), Phase 2 (embeddings and persistent ChromaDB vector store), and Phase 3.1 (dense retrieval service) implementation and QA are complete, with **198 passed** tests (`13` smoke, `26` ingestion, `95` chunking, `12` embeddings, `13` vector store, `39` retrieval)
+  - Phase 1, Phase 2, Phase 3.1, and Phase 3.2 implementation and QA are complete, with **288 passed** tests (`13` smoke, `26` ingestion, `95` chunking, `12` embeddings, `13` vector store, `39` retrieval, `90` evaluation)
 
 ### Planned Features (Not Yet Implemented)
 
-*(The end-to-end RAG application is not yet wired for interactive use.)*
+*(Phase 3 overall is not yet complete; the end-to-end RAG application is not yet wired for interactive use.)*
 
-- Retrieval-quality evaluation (Phase 3.2)
+- LLM-powered RAG question answering (Gemini API — Phase 3.3)
+- Source and page citations in generated answers (Phase 3.3)
 - Hybrid retrieval and reranking
-- LLM-powered RAG question answering (Gemini API)
-- Source and page citations in generated answers
 - Streamlit PDF upload and chat UI integration
-- Interview quiz generation and RAG evaluation dashboard
+- Interview quiz generation and end-to-end RAG evaluation dashboard
 
 ## Technology Stack
 
@@ -99,11 +101,20 @@ ML-Compass/
 │       │   ├── chroma_store.py
 │       │   ├── exceptions.py
 │       │   └── models.py
-│       └── retrieval/
+│       ├── retrieval/
 │           ├── __init__.py
 │           ├── dense_retriever.py
 │           ├── exceptions.py
 │           └── models.py
+│       └── evaluation/
+│           ├── __init__.py
+│           ├── exceptions.py
+│           ├── models.py
+│           ├── retrieval_evaluator.py
+│           └── retrieval_metrics.py
+├── scripts/
+│   ├── __init__.py
+│   └── run_retrieval_benchmark.py
 ├── tests/
 │   ├── test_smoke.py
 │   └── unit/
@@ -122,15 +133,23 @@ ML-Compass/
 │       ├── vector_store/
 │       │   ├── __init__.py
 │       │   └── test_chroma_store.py
-│       └── retrieval/
+│       ├── retrieval/
+│       │   ├── __init__.py
+│       │   ├── test_dense_retriever.py
+│       │   └── test_models.py
+│       └── evaluation/
 │           ├── __init__.py
-│           ├── test_dense_retriever.py
-│           └── test_models.py
+│           ├── test_models.py
+│           ├── test_retrieval_benchmark.py
+│           ├── test_retrieval_evaluator.py
+│           └── test_retrieval_metrics.py
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── ARCHITECTURE_DECISIONS.md
 │   └── LEARNING_NOTES.md
 ├── data/
+│   ├── evaluation/
+│   │   └── retrieval_benchmark.json
 │   └── uploads/
 ├── storage/
 ├── .env.example

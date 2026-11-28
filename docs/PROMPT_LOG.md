@@ -257,3 +257,30 @@ Chronological record of Antigravity development, testing, verification, and docu
 - **Purpose:** Synchronize `README.md`, `docs/*.md`, and `docs/prompts/` with Phase 3.1 Dense Retrieval implementation, `198` passing tests, and real-model retrieval smoke test.
 - **Actual Implementation Outcome:** Completed (2026-11-28).
 - **Related Test Report:** [TEST_LOG.md — Milestone 3.1](TEST_LOG.md#milestone-31--dense-retrieval-service).
+
+---
+
+### Milestone 3.2.1 (Dev & QA) — Retrieval Evaluation Framework
+
+- **Prompt ID:** `DEV-021` / `QA-022` — Archived: [019-phase-3-2-1-evaluation-framework.md](prompts/019-phase-3-2-1-evaluation-framework.md)
+- **Purpose:** Implement `src/ml_compass/evaluation/` (`EvaluationQuery`, `RetrievalMetrics`, `QueryEvaluationResult`, `RetrievalEvaluationReport`, pure `retrieval_metrics.py`, `RetrievalEvaluator`, `OverflowError -> ValueError` hardening) and add `75` framework tests (`41` model + `27` metrics + `7` evaluator/ChromaDB integration).
+- **Actual Implementation Outcome:** Completed (`75/75` evaluation framework tests passing, `273/273` full suite).
+- **Related Test Report:** [TEST_LOG.md — Milestone 3.2](TEST_LOG.md#milestone-32--retrieval-evaluation-framework--controlled-benchmark).
+
+---
+
+### Milestone 3.2.2 (Dev, QA & Benchmark Run) — Controlled ML Benchmark & Runner
+
+- **Prompt ID:** `DEV-023` / `QA-024` — Archived: [020-phase-3-2-2-benchmark-and-qa.md](prompts/020-phase-3-2-2-benchmark-and-qa.md)
+- **Purpose:** Create `data/evaluation/retrieval_benchmark.json` (`28` synthetic ML chunks, `12` queries) and `scripts/run_retrieval_benchmark.py` (`K=3` and `K=5` in temporary ChromaDB), add `15` benchmark QA tests (`test_retrieval_benchmark.py`), fix loader validation/duplicate/CLI path issues, and run the real benchmark.
+- **Actual Implementation Outcome:** Completed (`90/90` evaluation tests, `288/288` full suite with `5` non-fatal PyMuPDF/SWIG warnings; real benchmark exited `0` with `Precision@3=0.3333`, `Precision@5=0.2000`, `Recall=1.0000`, `MRR=1.0000`, `Hit Rate=1.0000`).
+- **Related Test Report:** [TEST_LOG.md — Milestone 3.2](TEST_LOG.md#milestone-32--retrieval-evaluation-framework--controlled-benchmark).
+
+---
+
+### Phase 3.2 Documentation Synchronization
+
+- **Prompt ID:** `DOC-025` — Archived: [021-phase-3-2-documentation-sync.md](prompts/021-phase-3-2-documentation-sync.md)
+- **Purpose:** Synchronize `README.md`, `docs/*.md`, and `docs/prompts/` with Phase 3.2 evaluation framework, controlled benchmark, `288` passing tests, and real benchmark metrics while keeping Phase 3.3 (Gemini Q&A & citations) upcoming.
+- **Actual Implementation Outcome:** Completed (2026-11-28).
+- **Related Test Report:** [TEST_LOG.md — Milestone 3.2](TEST_LOG.md#milestone-32--retrieval-evaluation-framework--controlled-benchmark).

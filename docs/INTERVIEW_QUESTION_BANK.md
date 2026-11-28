@@ -430,3 +430,23 @@ Comprehensive interview preparation guide grounded in the actual **ML Compass** 
 ### Advanced Follow-up
 - **Q: Why is retrieval-quality evaluation (Phase 3.2) kept separate from `DenseRetriever` (Phase 3.1)?**
   - **Answer:** Keeping `DenseRetriever` focused on clean, deterministic runtime retrieval allows Phase 3.2 to benchmark `DenseRetriever` (and future hybrid/reranked retrievers) against curated query sets using `Hit Rate@k`, `MRR`, and `Recall@k` without polluting production retrieval code with test harnesses or premature similarity thresholds.
+
+---
+
+## 21. Phase 3.2 — Retrieval Evaluation & Controlled Benchmark Q&A
+
+### Basic
+- **Q: What do Precision@K, Recall@K, MRR@K, and Hit Rate@K measure in `src/ml_compass/evaluation/`?**
+  - **Answer:** `Precision@K` measures the fraction of the top-`K` slots that are relevant (`unique_hits / K`); `Recall@K` measures the fraction of all labeled relevant chunks found in top-`K`; `MRR@K` averages `1 / first_relevant_rank` across queries; and `Hit Rate@K` measures the fraction of queries with at least one relevant chunk in top-`K`.
+- **Q: Why did `Precision@3` (`0.3333`) drop to `Precision@5` (`0.2000`) in our controlled benchmark even though `Recall`, `MRR`, and `Hit Rate` were all `1.0000`?**
+  - **Answer:** Each of the 12 queries in `data/evaluation/retrieval_benchmark.json` has exactly one labeled relevant chunk. Retrieving it at rank `1` yields `1/3 = 0.3333` at `K=3` and `1/5 = 0.2000` at `K=5`—a mathematical consequence of `K` increasing when only 1 relevant chunk exists, not a retrieval failure.
+
+### Intermediate
+- **Q: How does `retrieval_metrics.py` handle duplicate retrieved IDs and fewer-than-K results?**
+  - **Answer:** `dict.fromkeys(top_k)` deduplicates repeated IDs so Precision@K and Recall@K never reward the same chunk twice, while MRR@K still uses the original 1-indexed rank of the first relevant hit. When fewer than `K` results are returned, `precision_at_k` still divides by `K` (not `len(retrieved)`).
+- **Q: How does `scripts/run_retrieval_benchmark.py` avoid polluting `storage/chroma/`?**
+  - **Answer:** It creates `ChromaVectorStore` inside `tempfile.TemporaryDirectory()` and closes it in a `try...finally` block, keeping the project's persistent `storage/chroma/` untouched.
+
+### Advanced Follow-up
+- **Q: Why is `1.0000` Recall/MRR on our 28-chunk synthetic benchmark not sufficient to declare production retrieval quality solved?**
+  - **Answer:** A 28-chunk synthetic corpus has clean boundaries and focused definitions. Real ML PDFs introduce noisy extraction, multi-page derivations, tables, and ambiguous terminology—requiring real-document evaluation sets before deciding whether hybrid retrieval or reranking is needed.

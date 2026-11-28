@@ -1,0 +1,272 @@
+{
+  "benchmark_name": "ML Compass Controlled Retrieval Benchmark v1",
+  "description": "Small controlled synthetic educational ML benchmark for development evaluation of dense retrieval. Not a representative real-world PDF corpus.",
+  "chunks": [
+    {
+      "source": "optimization_notes.pdf",
+      "page_number": 1,
+      "chunk_index": 1,
+      "text": "Gradient descent is a first-order iterative optimization method that updates model parameters in the opposite direction of the gradient of the objective function with respect to those parameters."
+    },
+    {
+      "source": "optimization_notes.pdf",
+      "page_number": 1,
+      "chunk_index": 2,
+      "text": "Momentum accelerates gradient-based optimization by accumulating an exponentially decaying moving average of past gradients to damp oscillations in narrow valleys."
+    },
+    {
+      "source": "optimization_notes.pdf",
+      "page_number": 2,
+      "chunk_index": 1,
+      "text": "The learning rate hyperparameter scales the magnitude of each parameter update; too large a step causes divergence, whereas too small a step slows convergence. Loss functions such as MSE and cross-entropy quantify prediction error."
+    },
+    {
+      "source": "optimization_notes.pdf",
+      "page_number": 2,
+      "chunk_index": 2,
+      "text": "Adaptive optimizers like Adam maintain per-parameter estimates of both the first moment and second raw moment of gradients to adjust effective step sizes automatically."
+    },
+    {
+      "source": "classification_notes.pdf",
+      "page_number": 1,
+      "chunk_index": 1,
+      "text": "Logistic regression models binary class membership by passing a linear combination of input features through the sigmoid function to produce a score between zero and one, trained via binary cross-entropy."
+    },
+    {
+      "source": "classification_notes.pdf",
+      "page_number": 1,
+      "chunk_index": 2,
+      "text": "Linear regression fits a continuous target variable by minimizing the sum of squared residuals between predicted values and observed ground-truth labels."
+    },
+    {
+      "source": "classification_notes.pdf",
+      "page_number": 2,
+      "chunk_index": 1,
+      "text": "A support vector machine constructs a separating hyperplane that maximizes the geometric margin between classes, using kernel functions for non-linear boundaries."
+    },
+    {
+      "source": "neural_networks.pdf",
+      "page_number": 3,
+      "chunk_index": 1,
+      "text": "Backpropagation applies the multivariable chain rule backward from the output layer to compute exact partial derivatives of the loss with respect to every weight and bias in a multi-layer neural network."
+    },
+    {
+      "source": "neural_networks.pdf",
+      "page_number": 3,
+      "chunk_index": 2,
+      "text": "Non-linear activation functions such as ReLU, GELU, and tanh enable stacked neural layers to approximate complex non-linear mappings instead of collapsing into a single linear transform."
+    },
+    {
+      "source": "neural_networks.pdf",
+      "page_number": 4,
+      "chunk_index": 1,
+      "text": "Vanishing gradients occur in deep networks when repeated multiplication by small derivatives shrinks error signals before reaching early layers."
+    },
+    {
+      "source": "regularization_guide.pdf",
+      "page_number": 1,
+      "chunk_index": 1,
+      "text": "Overfitting happens when a high-capacity model memorizes noise and spurious patterns in the training set, achieving low training error while generalizing poorly to unseen examples."
+    },
+    {
+      "source": "regularization_guide.pdf",
+      "page_number": 1,
+      "chunk_index": 2,
+      "text": "Underfitting occurs when a model lacks sufficient expressive capacity or training iterations to capture the underlying signal, resulting in high error on both training and validation data."
+    },
+    {
+      "source": "regularization_guide.pdf",
+      "page_number": 2,
+      "chunk_index": 1,
+      "text": "Dropout randomly zeroes out a fraction of hidden-unit activations during training to prevent co-adaptation, while L1 regularization encourages sparse weights and L2 weight decay penalizes large squared parameter magnitudes."
+    },
+    {
+      "source": "regularization_guide.pdf",
+      "page_number": 2,
+      "chunk_index": 2,
+      "text": "Early stopping monitors validation loss after each epoch and halts optimization once generalization performance stops improving."
+    },
+    {
+      "source": "regularization_guide.pdf",
+      "page_number": 3,
+      "chunk_index": 1,
+      "text": "Batch normalization normalizes intermediate layer activations across each mini-batch using learned scale and shift parameters to stabilize training."
+    },
+    {
+      "source": "tree_ensembles.pdf",
+      "page_number": 1,
+      "chunk_index": 1,
+      "text": "Decision trees recursively partition the feature space by selecting attribute thresholds that maximize information gain or minimize Gini impurity at each internal node."
+    },
+    {
+      "source": "tree_ensembles.pdf",
+      "page_number": 1,
+      "chunk_index": 2,
+      "text": "Post-pruning trims branches from a fully grown decision tree when removing a subtree improves or preserves validation accuracy."
+    },
+    {
+      "source": "tree_ensembles.pdf",
+      "page_number": 2,
+      "chunk_index": 1,
+      "text": "Random forests combine bootstrap aggregation (bagging) with random feature subsampling at each split to train decorrelated decision trees whose predictions are averaged or voted."
+    },
+    {
+      "source": "tree_ensembles.pdf",
+      "page_number": 2,
+      "chunk_index": 2,
+      "text": "Gradient boosted decision trees build shallow trees sequentially so each new tree fits the negative gradient residuals left by the preceding ensemble."
+    },
+    {
+      "source": "evaluation_metrics.pdf",
+      "page_number": 1,
+      "chunk_index": 1,
+      "text": "Precision measures the fraction of positive predictions that are truly positive, recall measures the fraction of actual positives correctly identified, and the F1 score is their harmonic mean."
+    },
+    {
+      "source": "evaluation_metrics.pdf",
+      "page_number": 1,
+      "chunk_index": 2,
+      "text": "The ROC curve plots true positive rate against false positive rate across classification thresholds, summarizing separability via the area under the curve (AUC)."
+    },
+    {
+      "source": "evaluation_metrics.pdf",
+      "page_number": 2,
+      "chunk_index": 1,
+      "text": "A confusion matrix tabulates true positives, false positives, true negatives, and false negatives in a grid to expose which classes a classifier confuses."
+    },
+    {
+      "source": "evaluation_metrics.pdf",
+      "page_number": 2,
+      "chunk_index": 2,
+      "text": "Mean absolute error and root mean squared error evaluate regression predictions on the original target scale."
+    },
+    {
+      "source": "transformers_notes.pdf",
+      "page_number": 1,
+      "chunk_index": 1,
+      "text": "Transformers rely on scaled dot-product self-attention, projecting tokens into queries, keys, and values so each position can attend directly to all other tokens in the sequence."
+    },
+    {
+      "source": "transformers_notes.pdf",
+      "page_number": 1,
+      "chunk_index": 2,
+      "text": "Positional encodings inject token order information into transformer embeddings because attention layers themselves are permutation-equivariant."
+    },
+    {
+      "source": "transformers_notes.pdf",
+      "page_number": 2,
+      "chunk_index": 1,
+      "text": "Recurrent neural networks process sequences token by token using hidden states, which limits parallelization across time steps."
+    },
+    {
+      "source": "data_splitting.pdf",
+      "page_number": 1,
+      "chunk_index": 1,
+      "text": "A dataset is partitioned into a training set for fitting weights, a validation set for tuning hyperparameters and model selection, and a held-out test set for an unbiased final evaluation."
+    },
+    {
+      "source": "data_splitting.pdf",
+      "page_number": 1,
+      "chunk_index": 2,
+      "text": "K-fold cross-validation rotates validation folds across the training data to estimate generalization performance when labeled data is scarce."
+    }
+  ],
+  "queries": [
+    {
+      "query_id": "q-01",
+      "query": "How do iterative first-order methods adjust weights using derivatives to minimize an objective?",
+      "relevant_chunk_ids": [
+        "optimization_notes.pdf::p1::c1"
+      ],
+      "relevance_rationale": "Directly asks about iterative first-order parameter updates using gradients to minimize an objective (gradient descent)."
+    },
+    {
+      "query_id": "q-02",
+      "query": "Why does step size matter during training and how do error objectives measure prediction mistakes?",
+      "relevant_chunk_ids": [
+        "optimization_notes.pdf::p2::c1"
+      ],
+      "relevance_rationale": "Targets learning rate effects on convergence/divergence alongside MSE and cross-entropy loss functions."
+    },
+    {
+      "query_id": "q-03",
+      "query": "Which linear classification model applies a sigmoid curve to output binary class scores?",
+      "relevant_chunk_ids": [
+        "classification_notes.pdf::p1::c1"
+      ],
+      "relevance_rationale": "Specifically asks for logistic regression using the sigmoid function for binary classification."
+    },
+    {
+      "query_id": "q-04",
+      "query": "How are partial derivatives propagated backward across deep network layers to compute weight gradients?",
+      "relevant_chunk_ids": [
+        "neural_networks.pdf::p3::c1"
+      ],
+      "relevance_rationale": "Targets backpropagation using the multivariable chain rule from output to input layers."
+    },
+    {
+      "query_id": "q-05",
+      "query": "What happens when a model memorizes training noise and fails to generalize to new data?",
+      "relevant_chunk_ids": [
+        "regularization_guide.pdf::p1::c1"
+      ],
+      "relevance_rationale": "Defines overfitting as memorizing training noise at the expense of unseen generalization."
+    },
+    {
+      "query_id": "q-06",
+      "query": "How do random unit masking and L1 or L2 weight penalties constrain neural network complexity?",
+      "relevant_chunk_ids": [
+        "regularization_guide.pdf::p2::c1"
+      ],
+      "relevance_rationale": "Covers dropout (randomly zeroing activations) alongside L1 sparsity and L2 weight decay."
+    },
+    {
+      "query_id": "q-07",
+      "query": "What splitting criteria guide internal nodes when building a tree classifier?",
+      "relevant_chunk_ids": [
+        "tree_ensembles.pdf::p1::c1"
+      ],
+      "relevance_rationale": "Covers decision trees selecting thresholds via information gain or Gini impurity."
+    },
+    {
+      "query_id": "q-08",
+      "query": "How does combining bootstrap sampling with random feature subsets reduce variance across tree ensembles?",
+      "relevant_chunk_ids": [
+        "tree_ensembles.pdf::p2::c1"
+      ],
+      "relevance_rationale": "Targets random forests using bagging and feature subsampling to decorrelate decision trees."
+    },
+    {
+      "query_id": "q-09",
+      "query": "How do you balance false-positive and false-negative trade-offs with a single harmonic-mean metric?",
+      "relevant_chunk_ids": [
+        "evaluation_metrics.pdf::p1::c1"
+      ],
+      "relevance_rationale": "Covers precision, recall, and their harmonic mean F1 score."
+    },
+    {
+      "query_id": "q-10",
+      "query": "Which table breaks down TP, FP, TN, and FN counts to diagnose class-level errors?",
+      "relevant_chunk_ids": [
+        "evaluation_metrics.pdf::p2::c1"
+      ],
+      "relevance_rationale": "Specifically asks about the confusion matrix grid of TP, FP, TN, and FN."
+    },
+    {
+      "query_id": "q-11",
+      "query": "How do query, key, and value projections let sequence models attend across all tokens?",
+      "relevant_chunk_ids": [
+        "transformers_notes.pdf::p1::c1"
+      ],
+      "relevance_rationale": "Directly targets scaled dot-product self-attention in transformers."
+    },
+    {
+      "query_id": "q-12",
+      "query": "Why should model tuning use a separate validation split instead of the final held-out test set?",
+      "relevant_chunk_ids": [
+        "data_splitting.pdf::p1::c1"
+      ],
+      "relevance_rationale": "Covers the distinct roles of training, validation, and held-out test splits."
+    }
+  ]
+}
