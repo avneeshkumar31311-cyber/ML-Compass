@@ -112,3 +112,50 @@ Permanent record of automated and manual verification runs for **ML Compass**.
 - **Defects Identified:** None for simple text-based PDFs.
 - **Scope Caveat:** Complex PDF layouts, OCR/scanned PDFs, and real-world document variety have **not** been verified; `data/uploads/` was empty during manual testing.
 - **Final Verification Status:** **Manually Verified**
+
+---
+
+## Milestone 1.2 — Text Preprocessing & Chunking
+
+### Run 1.2-A: Initial Chunking QA & Defect Discovery *(Observed)*
+
+- **Milestone:** 1.2 — Text preprocessing and chunking (Initial QA)
+- **Command Executed:** `.venv/bin/python -m pytest -v tests/unit/chunking/` and `.venv/bin/python -m pytest -v`
+- **Actual Output Summary:** `90 passed, 1 failed` (chunking subset); `129 passed, 1 failed` (full suite).
+- **Defect Identified:** `test_chunk_pages_no_content_lost_on_zero_overlap` exposed a bug in `_split_text()` (`src/ml_compass/chunking/text_chunker.py`): `_find_split_position(text, end - start)` searched from index `0` of `text` instead of the current window `text[start:end]`, splitting `'Z031'` into `'Z03'` and `'1'`.
+- **Correction Performed:** Fixed `_split_text()` to slice `window = text[start:end]` and guard against zero-position leading-delimiter splits. Subsequently, manual inspection also revealed mid-word overlap starts (`end - chunk_overlap`), which were fixed by adding `_align_overlap_start()`.
+
+### Run 1.2-B: Targeted Chunking Suite (Post-Fix & Overlap Regression Tests) *(Verified)*
+
+- **Milestone:** 1.2 — Text preprocessing and chunking (`test_models.py` [22] + `test_text_preprocessor.py` [24] + `test_text_chunker.py` [49])
+- **Command Executed:** `.venv/bin/python -m pytest -v tests/unit/chunking/`
+- **Test Objective:** Verify `TextChunk` validation/immutability, conservative `normalize_text()`, `chunk_pages()` boundary preferences, metadata/provenance preservation, config validation, and regression tests for window-relative splitting and word-aligned overlap starts.
+- **Actual Output Summary:** `95 passed, 5 warnings in 0.13s`
+- **Passed:** 95 | **Failed:** 0 | **Skipped:** 0
+- **Warnings:** 5 non-fatal PyMuPDF/SWIG `DeprecationWarning`s (`SwigPyPacked`, `SwigPyObject`, `swigvarlink`) triggered via package import chain.
+- **Final Verification Status:** **Tested / Passed**
+
+### Run 1.2-C: Full Phase 1 Regression Suite *(Verified)*
+
+- **Milestone:** Phase 1 Complete (13 smoke + 26 ingestion + 95 chunking = 134 total)
+- **Command Executed:** `.venv/bin/python -m pytest -v`
+- **Test Objective:** Verify all Phase 1.1 and Phase 1.2 unit and smoke tests pass together with zero regressions.
+- **Actual Output Summary:** `134 passed, 5 warnings in 0.66s`
+- **Passed:** 134 | **Failed:** 0 | **Skipped:** 0
+- **Warnings:** Same 5 non-fatal PyMuPDF/SWIG `DeprecationWarning`s.
+- **Final Verification Status:** **Tested / Passed**
+
+---
+
+## Milestone 1.2 (Manual Verification) — PDF-to-Chunks End-to-End Integration
+
+- **Milestone:** Phase 1 End-to-End Integration (`PDF -> extract_pdf_pages() -> chunk_pages()`)
+- **Command Executed:** Inline Python script via `.venv/bin/python` creating a temporary two-page ML PDF (`ml_compass_phase1_integration.pdf`) in `tempfile.TemporaryDirectory()`, running `extract_pdf_pages(pdf_path)` followed by `chunk_pages(ingestion_result.pages, chunk_size=180, chunk_overlap=30)`.
+- **Actual Output:**
+  - `source=ml_compass_phase1_integration.pdf`
+  - `total_pages=2, extracted_pages=2`
+  - `total_chunks=4 (page1=2, page2=2)`
+  - Page 1 chunks (`c1` len `117`, `c2` len `142`); Page 2 chunks (`c1` len `112`, `c2` len `144`)
+  - Verified per-page `chunk_index` restart at `1`, `len(c.text) <= 180`, word-aligned overlap starts, page isolation (no cross-page merging), and cleanup (`cleanup_exists=False`).
+- **Passed:** All manual integration checks passed | **Failed:** 0 | **Skipped:** 0
+- **Final Verification Status:** **Manually Verified**

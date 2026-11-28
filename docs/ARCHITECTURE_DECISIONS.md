@@ -94,3 +94,25 @@ This document tracks key technical and architectural decisions made during the d
   - **Catching bare `Exception`:** Risks masking real programming errors (`TypeError`, `AttributeError`) as invalid PDF messages.
 - **Limitations:** OS-level `PermissionError` when opening an unreadable `.pdf` is not currently mapped to `InvalidPDFError` and will propagate directly.
 - **Consequences:** Callers can catch `PDFIngestionError` for clean UI alerts or handle individual failure cases specifically, while internal bugs remain visible during QA.
+
+---
+
+## ADR-006: Page-Aware Character-Based Chunking with Word-Aligned Overlap
+
+- **Date:** 2026-11-28
+- **Status:** Accepted
+- **Context:** Phase 1.2 needs a deterministic, zero-dependency way to transform `ExtractedPage` objects into retrieval-sized chunks for Phase 2 embeddings, while preserving exact `(source, page_number)` provenance and avoiding mid-word overlap artifacts.
+- **Decision:**
+  - Implement character-based chunking in `src/ml_compass/chunking/` using Python's standard library only, with defaults `chunk_size=1500` and `chunk_overlap=200`.
+  - Process every `ExtractedPage` independently (never merging text across pages) and reset `chunk_index` to `1` per page on immutable `TextChunk` records (`@dataclass(frozen=True, slots=True)`).
+  - Prefer natural split boundaries in order: paragraph (`\n\n`) → line (`\n`) → sentence (`". "`, `"! "`, `"? "`) → whitespace (`" "`) → hard character cut, searching strictly within `window = text[start:end]`.
+  - Align `chunk_overlap > 0` starting positions via `_align_overlap_start()` to step backwards to a complete word boundary when possible, while strictly enforcing `len(chunk.text) <= chunk_size` and forward progress.
+- **Alternatives Considered:**
+  - **Token-based chunking (`tiktoken` / HuggingFace tokenizers):** Coupled to a specific model's vocabulary and adds external dependencies before the Phase 2 embedding model is chosen.
+  - **Blind character-offset overlap (`end - chunk_overlap`):** Simpler, but frequently starts subsequent chunks mid-word (e.g., `odel` instead of `model`), harming readability and retrieval snippets.
+  - **Cross-page document concatenation:** Produces more uniform chunk sizes near page breaks, but blurs page-level citation provenance.
+- **Limitations:**
+  - Character length (`1500`) is an approximation of token count (~300–400 tokens) and will be evaluated/tuned once the embedding model is selected in Phase 2.
+  - Sentence boundary detection uses simple punctuation + space heuristics (`". "`, `"! "`, `"? "`), so abbreviations like `Fig. 2` can act as sentence boundaries.
+  - Token-based chunking is intentionally deferred until embedding-model selection and retrieval evaluation.
+- **Consequences:** Clean, deterministic, stdlib-only chunking with unambiguous `(source, page_number, chunk_index)` provenance and readable word-aligned overlaps ready for Phase 2 indexing.

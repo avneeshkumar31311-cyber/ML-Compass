@@ -368,3 +368,25 @@ Comprehensive interview preparation guide grounded in the actual **ML Compass** 
 ### Future Choices `[FUTURE TOPICS]`
 - **Q `[FUTURE]`: Why `ChromaDB` for local vector storage vs. FAISS or a managed cloud vector DB?**
   - **Answer:** ChromaDB provides built-in metadata filtering (`source`, `page_number`) and local disk persistence (`storage/`) with minimal setup, whereas FAISS only stores raw vectors without built-in metadata filtering and managed DBs add external cloud dependencies.
+
+---
+
+## 18. Phase 1.2 — Text Preprocessing and Chunking Q&A
+
+### Basic
+- **Q: Why does ML Compass normalize extracted text conservatively (`normalize_text`) instead of lowercasing and stripping all punctuation?**
+  - **Answer:** Technical ML documents rely on case (`X_train`, `y_pred`, `ReLU`, `BERT`), punctuation, hyphens (`gradient-based`), and mathematical symbols (`θ`, `α`, `f(x)`). `normalize_text()` in `src/ml_compass/chunking/text_preprocessor.py` only cleans extraction noise (`\r\n`/`\r`, `\u00a0` non-breaking spaces, repeated horizontal spaces/tabs, `3+` blank lines) while preserving semantic content.
+- **Q: What are the default `chunk_size` and `chunk_overlap` in `chunk_pages()`, and why use overlap?**
+  - **Answer:** `chunk_size=1500` characters and `chunk_overlap=200` characters. Overlap repeats tail context from chunk `N` at the start of chunk `N+1` so ideas spanning a split boundary are not cut off during retrieval.
+
+### Intermediate
+- **Q: Why does `chunk_pages()` process each `ExtractedPage` independently and reset `chunk_index` to `1` per page?**
+  - **Answer:** Never merging across pages guarantees every `TextChunk` has unambiguous `(source, page_number)` provenance for exact page citations in Phase 3. Resetting `chunk_index` per page makes chunk identifiers deterministic within each page.
+- **Q: How does `text_chunker.py` choose split boundaries, and when does it fall back to a hard cut?**
+  - **Answer:** `_find_split_position()` searches backwards within `window = text[start:end]` in priority order: paragraph (`\n\n`) → line (`\n`) → sentence (`". "`, `"! "`, `"? "`) → whitespace (`" "`) → hard cut at `len(window)` if no natural boundary exists (e.g., a continuous token with no spaces).
+- **Q: How did we prevent overlapping chunks from starting mid-word (e.g., `odel` instead of `model`)?**
+  - **Answer:** `_align_overlap_start()` adjusts `candidate = end - chunk_overlap` backwards to the start of the containing word (when `pos > start`), falling back safely to forward whitespace or `candidate` for continuous tokens without spaces. `end = min(start + chunk_size, length)` still enforces `chunk_size` strictly.
+
+### Advanced Follow-up
+- **Q: Why did Phase 1.2 choose character-based chunking over token-based chunking, and when would you revisit that choice?**
+  - **Answer:** Character-based chunking requires zero external tokenizer dependencies and avoids coupling to a specific model before Phase 2 selects the embedding model. Once Sentence Transformers / ChromaDB and RAG evaluation (Hit Rate@k, MRR, faithfulness) are in place, chunk size/overlap or token-aware splitting can be tuned empirically.

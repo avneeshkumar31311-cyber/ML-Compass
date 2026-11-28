@@ -1,11 +1,11 @@
 # Architecture Overview
 
 > **Status Summary:**
-> - **Implemented & Tested:** Application foundation (`app.py`, `tests/test_smoke.py` [13 tests]), PDF Document Ingestion (`src/ml_compass/ingestion/`, `tests/unit/ingestion/` [26 tests: 13 loader + 13 validator]). Full regression suite: `39 passed, 5 warnings, 0 failures` (`python -m pytest -v` / `python -m pytest -ra`).
-> - **Manually Verified:** `extract_pdf_pages()` on a generated two-page text PDF (`ml_compass_smoke_sample.pdf`).
+> - **Implemented & Tested:** Application foundation (`app.py`, `tests/test_smoke.py` [13 tests]), PDF Document Ingestion (`src/ml_compass/ingestion/`, `tests/unit/ingestion/` [26 tests: 13 loader + 13 validator]), and Text Preprocessing & Chunking (`src/ml_compass/chunking/`, `tests/unit/chunking/` [95 tests: 22 models + 24 preprocessor + 49 chunker]). Full regression suite: `134 passed, 5 warnings, 0 failures` (`.venv/bin/python -m pytest -v`).
+> - **Manually Verified:** `extract_pdf_pages()` on a generated two-page PDF (`ml_compass_smoke_sample.pdf`) and end-to-end `extract_pdf_pages() -> chunk_pages()` integration on a two-page ML PDF (`ml_compass_phase1_integration.pdf`, `2` pages -> `4` chunks).
 > - **Not Supported / Unverified:** OCR for scanned PDFs and complex real-world PDF layouts.
-> - **Planned (Not Yet Implemented):** Preprocessing & chunking, embeddings, ChromaDB vector store, hybrid retrieval, Gemini Q&A, Streamlit upload/chat UI wiring, quiz generation, and RAG evaluation.
-> - **Detailed Verification Record:** [phase-1-1-pdf-ingestion-test-report.md](test-reports/phase-1-1-pdf-ingestion-test-report.md)
+> - **Planned (Not Yet Implemented):** Embeddings (`Sentence Transformers`), ChromaDB vector store (`storage/`), hybrid retrieval, Gemini Q&A, Streamlit upload/chat UI wiring, quiz generation, and RAG evaluation.
+> - **Detailed Verification Record:** [TEST_LOG.md](TEST_LOG.md) and [phase-1-1-pdf-ingestion-test-report.md](test-reports/phase-1-1-pdf-ingestion-test-report.md)
 
 ---
 
@@ -24,19 +24,29 @@ ML-Compass/
 │   ├── __init__.py
 │   └── ml_compass/
 │       ├── __init__.py                 # Implemented (APP_TITLE, APP_SUBTITLE, APP_VERSION)
-│       └── ingestion/                  # Implemented, Tested & Manually Verified
+│       ├── ingestion/                  # Implemented, Tested & Manually Verified
+│       │   ├── __init__.py
+│       │   ├── exceptions.py
+│       │   ├── models.py
+│       │   ├── pdf_loader.py
+│       │   └── pdf_validator.py
+│       └── chunking/                   # Implemented, Tested & Manually Verified
 │           ├── __init__.py
-│           ├── exceptions.py
 │           ├── models.py
-│           ├── pdf_loader.py
-│           └── pdf_validator.py
+│           ├── text_chunker.py
+│           └── text_preprocessor.py
 ├── tests/
 │   ├── test_smoke.py                   # 13 smoke tests
 │   └── unit/
-│       └── ingestion/                  # 26 ingestion unit tests
+│       ├── ingestion/                  # 26 ingestion unit tests
+│       │   ├── __init__.py
+│       │   ├── test_pdf_loader.py
+│       │   └── test_pdf_validator.py
+│       └── chunking/                   # 95 chunking unit tests
 │           ├── __init__.py
-│           ├── test_pdf_loader.py
-│           └── test_pdf_validator.py
+│           ├── test_models.py
+│           ├── test_text_chunker.py
+│           └── test_text_preprocessor.py
 ├── docs/                               # Architecture, ADRs, memo, logs, interview bank
 ├── data/uploads/                       # Reserved for future PDF uploads (git-ignored)
 ├── storage/                            # Reserved for future vector index persistence
@@ -120,6 +130,40 @@ if not extracted_pages ──▶ NoExtractableTextError (OCR not currently suppo
 return PDFIngestionResult(source, total_pages, tuple(pages), tuple(skipped_page_numbers))
 ```
 
+### 3.3 Text Preprocessing & Page-Aware Chunking (`src/ml_compass/chunking/`) — *Implemented, Tested & Manually Verified*
+
+A standalone Python package using standard-library modules only, decoupled from Streamlit, PyMuPDF, embedding models, vector stores, and LLMs.
+
+#### Public Interface (`__init__.py`)
+
+| Symbol | Type / Signature | Primary Responsibility |
+| :--- | :--- | :--- |
+| `normalize_text(text)` | `(str) -> str` | Conservatively normalizes CRLF/CR to LF, Unicode horizontal spaces, per-line tabs/spaces, excessive blank lines (`3+` -> `\n\n`), and outer whitespace while preserving case, math symbols, hyphens, and technical terms |
+| `chunk_pages(pages, *, chunk_size=1500, chunk_overlap=200)` | `(Iterable[ExtractedPage], ...) -> tuple[TextChunk, ...]` | Validates config (`chunk_size > 0`, `0 <= chunk_overlap < chunk_size`), normalizes and chunks each page independently, aligns overlap starts to word boundaries, and returns an immutable tuple |
+| `TextChunk` | `@dataclass(frozen=True, slots=True)` | Holds `text: str`, `source: str`, `page_number: int` (`>= 1`), and `chunk_index: int` (`>= 1`, reset per page) |
+
+#### End-to-End Phase 1 Pipeline Flow
+
+```text
+PDF validation (validate_pdf_file)
+   │
+   ▼
+PDF extraction (extract_pdf_pages) ──▶ PDFIngestionResult.pages (ExtractedPage)
+   │
+   ▼
+Text normalization (normalize_text) ──▶ skip blank pages
+   │
+   ▼
+Page-aware chunking (chunk_pages)
+   ├─ window = text[start:end] (len <= chunk_size)
+   ├─ natural split preference: \n\n -> \n -> ". " / "! " / "? " -> " " -> hard cut
+   ├─ word-aligned overlap start (_align_overlap_start when chunk_overlap > 0)
+   └─ per-page chunk_index starting at 1; never merges across pages
+   │
+   ▼
+Structured TextChunk output (tuple[TextChunk, ...])
+```
+
 ---
 
 ## 4. Future RAG Architecture *(Planned — Not Yet Implemented)*
@@ -131,7 +175,7 @@ return PDFIngestionResult(source, total_pages, tuple(pages), tuple(skipped_page_
 [Implemented: PDF Ingestion] ──▶ PDFIngestionResult
         │
         ▼
-[Planned: Preprocessing & Chunking] ──▶ Text Chunks + (source, page_number)
+[Implemented: Normalization & Chunking] ──▶ tuple[TextChunk, ...] + (source, page_number, chunk_index)
         │
         ▼
 [Planned: Sentence Transformers] ──▶ Dense Embeddings
@@ -148,8 +192,8 @@ return PDFIngestionResult(source, total_pages, tuple(pages), tuple(skipped_page_
 
 ### Planned Modules (Status: **Not Yet Implemented**)
 
-1. **Preprocessing & Chunking:** Split `ExtractedPage` text into sized chunks with overlap while preserving `source` and `page_number`.
-2. **Embeddings & Vector Store:** Embed chunks using Sentence Transformers and store vectors + metadata in ChromaDB under `storage/`.
-3. **Hybrid Retrieval:** Combine semantic vector search with lexical matching for exact ML terminology.
-4. **Generation & Grounded Citations:** Query Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) using retrieved context and cite `(source, page_number)`.
+1. **Embeddings & Vector Store:** Embed `TextChunk` records using Sentence Transformers and store vectors + `(source, page_number, chunk_index)` metadata in ChromaDB under `storage/`.
+2. **Hybrid Retrieval:** Combine semantic vector search with lexical matching for exact ML terminology.
+3. **Generation & Grounded Citations:** Query Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) using retrieved context and cite `(source, page_number)`.
+4. **Streamlit Upload & Chat UI:** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A into `app.py`.
 5. **Study & Evaluation Workflows:** Generate ML interview quizzes and measure RAG retrieval/groundedness quality.

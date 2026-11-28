@@ -27,11 +27,14 @@ Technical learning materials are scattered across documents and resources. ML Co
   - File validation (`validate_pdf_file`) for path checks, `.pdf` extension, and non-empty files
   - PyMuPDF-based page extraction (`extract_pdf_pages`) with reading-order sorting, one-indexed page metadata, filename-only `source` tracking, and empty-page skipping
   - Structured immutable dataclasses (`ExtractedPage`, `PDFIngestionResult`) and user-facing exception hierarchy (`PDFIngestionError`, `InvalidPDFError`, `EncryptedPDFError`, `NoExtractableTextError`)
+- **Text preprocessing and page-aware chunking module (`src/ml_compass/chunking/`)**:
+  - Conservative text normalization (`normalize_text`) preserving case, punctuation, mathematical symbols, and technical terminology
+  - Page-isolated character-based chunking (`chunk_pages`) with configurable `chunk_size=1500` and `chunk_overlap=200`, natural boundary preference (paragraph → line → sentence → whitespace → hard cut), and word-aligned overlap starts
+  - Immutable `TextChunk` dataclass preserving `source`, one-indexed `page_number`, and per-page one-indexed `chunk_index`
 
 ### Planned Features (Not Yet Implemented)
 
 - Streamlit PDF upload UI integration
-- Document preprocessing and chunking
 - Semantic embeddings
 - Vector database integration
 - Hybrid retrieval
@@ -65,14 +68,29 @@ ML-Compass/
 │   ├── __init__.py
 │   └── ml_compass/
 │       ├── __init__.py
-│       └── ingestion/
+│       ├── ingestion/
+│       │   ├── __init__.py
+│       │   ├── exceptions.py
+│       │   ├── models.py
+│       │   ├── pdf_loader.py
+│       │   └── pdf_validator.py
+│       └── chunking/
 │           ├── __init__.py
-│           ├── exceptions.py
 │           ├── models.py
-│           ├── pdf_loader.py
-│           └── pdf_validator.py
+│           ├── text_chunker.py
+│           └── text_preprocessor.py
 ├── tests/
-│   └── test_smoke.py
+│   ├── test_smoke.py
+│   └── unit/
+│       ├── ingestion/
+│       │   ├── __init__.py
+│       │   ├── test_pdf_loader.py
+│       │   └── test_pdf_validator.py
+│       └── chunking/
+│           ├── __init__.py
+│           ├── test_models.py
+│           ├── test_text_chunker.py
+│           └── test_text_preprocessor.py
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── ARCHITECTURE_DECISIONS.md

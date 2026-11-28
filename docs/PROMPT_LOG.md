@@ -168,3 +168,38 @@ Chronological record of Antigravity development, testing, verification, and docu
 - **Actual Implementation Outcome:** Completed (this session — 2026-11-28).
 - **Corresponding Test Prompt:** N/A (documentation-only task).
 - **Related Test Report:** [phase-1-1-pdf-ingestion-test-report.md](test-reports/phase-1-1-pdf-ingestion-test-report.md).
+
+---
+
+### Milestone 1.2 (Dev) — Text Preprocessing and Chunking
+
+- **Prompt ID:** `DEV-011` — Archived: [009-phase-1-2-chunking-dev.md](prompts/009-phase-1-2-chunking-dev.md)
+- **Purpose:** Implement conservative text preprocessing (`normalize_text`), `TextChunk` model, and page-aware character-based chunking (`chunk_pages`) in `src/ml_compass/chunking/`.
+- **Actual Implementation Outcome:** Completed (`__init__.py`, `models.py`, `text_preprocessor.py`, `text_chunker.py`).
+- **Corresponding Test Prompt:** `QA-012` ([010-phase-1-2-chunking-qa.md](prompts/010-phase-1-2-chunking-qa.md)).
+
+---
+
+### Milestone 1.2 (QA & Review) — Code Review and Automated Chunking Tests
+
+- **Prompt ID:** `QA-012` — Archived: [010-phase-1-2-chunking-qa.md](prompts/010-phase-1-2-chunking-qa.md)
+- **Purpose:** Review Phase 1.2 implementation and create comprehensive unit tests in `tests/unit/chunking/`.
+- **Actual Implementation Outcome:** Created `test_models.py` (22), `test_text_preprocessor.py` (24), `test_text_chunker.py` (45). Execution (`90 passed, 1 failed`; `129 passed, 1 failed` full suite) exposed a genuine window-offset defect in `_split_text()`.
+- **Related Test Report:** [TEST_LOG.md — Run 1.2-A](TEST_LOG.md#run-12-a-initial-chunking-qa--defect-discovery-observed).
+
+---
+
+### Milestone 1.2 (Fix) — Targeted Split-Window & Overlap-Alignment Fixes
+
+- **Prompt ID:** `FIX-013` — Archived: [011-phase-1-2-chunking-fixes.md](prompts/011-phase-1-2-chunking-fixes.md)
+- **Purpose:** Fix (1) window-relative boundary search (`window = text[start:end]`) and (2) word-aligned overlap starts (`_align_overlap_start()`) in `src/ml_compass/chunking/text_chunker.py`.
+- **Actual Implementation Outcome:** Completed without altering public API, defaults, or Phase 1.1 ingestion.
+
+---
+
+### Phase 1 Final Verification & Documentation Sync
+
+- **Prompt ID:** `DOC-014` — Archived: [012-phase-1-final-verification-and-docs.md](prompts/012-phase-1-final-verification-and-docs.md)
+- **Purpose:** Add overlap-alignment regression tests, run targeted (`95/95`) and full (`134/134`) pytest suites, run manual PDF-to-chunks integration (`2` pages -> `4` chunks), and synchronize all documentation.
+- **Actual Implementation Outcome:** Completed (`95/95` chunking, `134/134` full suite, manual integration passed, all `docs/` and `README.md` synchronized).
+- **Related Test Report:** [TEST_LOG.md — Milestone 1.2](TEST_LOG.md#milestone-12--text-preprocessing--chunking).
