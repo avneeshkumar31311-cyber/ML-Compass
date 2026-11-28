@@ -137,3 +137,23 @@ This document tracks key technical and architectural decisions made during the d
   - `multi-qa-MiniLM-L6-cos-v1` is a general semantic baseline; retrieval quality on ML-specific documents is not yet evaluated.
   - Inputs exceeding `512` tokens raise `InputTooLongError` rather than silently truncating.
 - **Consequences:** Fast imports, offline unit testability, repeatable idempotent upserts, and safe local persistence ready for Phase 3 retrieval and evaluation.
+
+---
+
+## ADR-008: Modular Dense Retrieval Service with Dependency Injection and Defensive Result Validation
+
+- **Date:** 2026-11-28
+- **Status:** Accepted
+- **Context:** Phase 3.1 needs a clean retrieval service connecting `SentenceTransformerEmbedder` and `ChromaVectorStore` without duplicating embedding or database logic, while protecting downstream RAG generation from malformed or numerically inconsistent retrieval results.
+- **Decision:**
+  - Implement `DenseRetriever` in `src/ml_compass/retrieval/dense_retriever.py` accepting injected `SentenceTransformerEmbedder` and `ChromaVectorStore` instances.
+  - Reuse `embed_query()` (once per query) and `ChromaVectorStore.search()` (forwarding `top_k` and optional `where={"source": source}`), returning an immutable `tuple[RetrievedChunk, ...]`.
+  - Model hits with `@dataclass(frozen=True, slots=True)` `RetrievedChunk(id, chunk, rank, distance, similarity_score)` where `similarity_score = 1.0 - distance` (a derived cosine similarity, not a probability) and `__post_init__` validates finite real numbers (`OverflowError` -> `ValueError`), rejects booleans, and enforces consistency via `math.isclose(..., rel_tol=1e-9, abs_tol=1e-9)`.
+  - Keep retrieval-quality evaluation separate in Phase 3.2 rather than coupling evaluation harnesses or arbitrary similarity thresholds into `DenseRetriever`.
+- **Alternatives Considered:**
+  - **Constructing embedder/store inside `DenseRetriever`:** Couples retrieval to filesystem paths and model weights, making unit tests slower and harder to isolate.
+  - **Filtering by a hardcoded similarity threshold:** Risky before retrieval-quality evaluation establishes empirical score distributions on ML documents.
+- **Limitations:**
+  - Dense semantic retrieval only (lexical/hybrid retrieval and reranking remain future enhancements).
+  - Exact `source` filtering requires matching the stored filename.
+- **Consequences:** Easy offline unit testing via spy/fake injection, strict numerical safety on retrieval outputs, and clean separation for Phase 3.2 evaluation and Phase 3.3 Gemini Q&A.

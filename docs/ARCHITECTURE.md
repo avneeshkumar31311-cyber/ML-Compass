@@ -1,10 +1,10 @@
 # Architecture Overview
 
 > **Status Summary:**
-> - **Implemented & Tested:** Application foundation (`app.py`, `tests/test_smoke.py` [13 tests]), PDF Document Ingestion (`src/ml_compass/ingestion/` [26 tests]), Text Preprocessing & Chunking (`src/ml_compass/chunking/` [95 tests]), Local Embeddings (`src/ml_compass/embeddings/` [12 tests]), and Persistent Vector Store (`src/ml_compass/vector_store/` [13 tests]). Full regression suite: `159 passed, 0 failed` (`5` non-fatal PyMuPDF/SWIG `DeprecationWarning`s).
-> - **Manually Verified:** Phase 1 PDF-to-chunks integration, real `multi-qa-MiniLM-L6-cos-v1` embedding smoke test (`(1, 384)`), and 4-chunk ChromaDB persistence integration test (close + reopen).
+> - **Implemented & Tested:** Application foundation (`app.py`, `tests/test_smoke.py` [13 tests]), PDF Document Ingestion (`src/ml_compass/ingestion/` [26 tests]), Text Preprocessing & Chunking (`src/ml_compass/chunking/` [95 tests]), Local Embeddings (`src/ml_compass/embeddings/` [12 tests]), Persistent Vector Store (`src/ml_compass/vector_store/` [13 tests]), and Dense Retrieval Service (`src/ml_compass/retrieval/` [39 tests]). Full regression suite: `198 passed, 0 failed` (`5` non-fatal PyMuPDF/SWIG `DeprecationWarning`s).
+> - **Manually Verified:** Phase 1 PDF-to-chunks integration, real `multi-qa-MiniLM-L6-cos-v1` embedding smoke test (`(1, 384)`), 4-chunk ChromaDB persistence integration test, and real-model dense retrieval smoke test (`SentenceTransformerEmbedder -> DenseRetriever -> ChromaVectorStore`).
 > - **Not Supported / Unverified:** OCR for scanned PDFs, complex real-world PDF layouts, and formal retrieval-quality evaluation.
-> - **Planned (Not Yet Implemented):** Retrieval module & retrieval-quality evaluation, Gemini Q&A & source/page citations, Streamlit upload/chat UI wiring, and quiz workflows.
+> - **Planned (Not Yet Implemented):** Retrieval-quality evaluation (Phase 3.2), Gemini Q&A & source/page citations (Phase 3.3), hybrid retrieval & reranking, Streamlit upload/chat UI wiring, and quiz workflows.
 > - **Detailed Verification Record:** [TEST_LOG.md](TEST_LOG.md) and [phase-1-1-pdf-ingestion-test-report.md](test-reports/phase-1-1-pdf-ingestion-test-report.md)
 
 ---
@@ -39,9 +39,14 @@ ML-Compass/
 │       │   ├── __init__.py
 │       │   ├── exceptions.py
 │       │   └── sentence_transformer.py
-│       └── vector_store/               # Implemented, Tested & Integration-Verified
+│       ├── vector_store/               # Implemented, Tested & Integration-Verified
+│       │   ├── __init__.py
+│       │   ├── chroma_store.py
+│       │   ├── exceptions.py
+│       │   └── models.py
+│       └── retrieval/                  # Implemented, Tested & Smoke-Verified
 │           ├── __init__.py
-│           ├── chroma_store.py
+│           ├── dense_retriever.py
 │           ├── exceptions.py
 │           └── models.py
 ├── tests/
@@ -59,9 +64,13 @@ ML-Compass/
 │       ├── embeddings/                 # 12 embedding unit tests (fake/injected model)
 │       │   ├── __init__.py
 │       │   └── test_sentence_transformer.py
-│       └── vector_store/               # 13 vector store tests (tmp_path ChromaDB)
+│       ├── vector_store/               # 13 vector store tests (tmp_path ChromaDB)
+│       │   ├── __init__.py
+│       │   └── test_chroma_store.py
+│       └── retrieval/                  # 39 retrieval unit & integration tests
 │           ├── __init__.py
-│           └── test_chroma_store.py
+│           ├── test_dense_retriever.py
+│           └── test_models.py
 ├── docs/                               # Architecture, ADRs, memo, logs, interview bank
 ├── data/uploads/                       # Reserved for future PDF uploads (git-ignored)
 ├── storage/                            # Reserved for future vector index persistence
@@ -191,6 +200,13 @@ Structured TextChunk output (tuple[TextChunk, ...])
 - **Deterministic IDs & Metadata:** Upserts `TextChunk` records with IDs `{source}::p{page_number}::c{chunk_index}`, `document=chunk.text`, and metadata `{"source", "page_number", "chunk_index"}`.
 - **Compatibility & Operations:** Stores `embedding_model_name` and `embedding_dimension` in collection metadata and raises `CollectionCompatibilityError` on mismatch; supports `upsert_chunks()`, `search()` (returning `tuple[VectorSearchResult, ...]`), `count()`, `delete_by_source()`, and non-destructive `close()`.
 
+### 3.6 Dense Retrieval Service (`src/ml_compass/retrieval/`) — *Implemented, Tested & Smoke-Verified*
+
+- **`DenseRetriever`** (`dense_retriever.py`): Accepts injected `SentenceTransformerEmbedder` and `ChromaVectorStore` instances and exposes `retrieve(query, *, top_k=5, source=None) -> tuple[RetrievedChunk, ...]`.
+- **Query Flow:** Validates `query` (non-empty `str`), `top_k` (`int > 0`, rejecting `bool`), and optional `source` (non-empty `str`) -> embeds the query once via `embedder.embed_query(query)` -> queries `vector_store.search(query_vector, top_k=top_k, where={"source": source} if source is not None else None)` -> preserves ChromaDB ranking and `TextChunk` provenance -> returns an immutable `tuple[RetrievedChunk, ...]` (or `()` when empty). Underlying `EmbeddingError` and `VectorStoreError` exceptions propagate unmodified.
+- **`RetrievedChunk` & Score Semantics** (`models.py`): Immutable `@dataclass(frozen=True, slots=True)` storing `id`, `chunk`, one-indexed `rank` (`>= 1`), cosine `distance`, and `similarity_score` (`1.0 - distance`, a derived cosine similarity—not a probability or calibrated confidence score). `__post_init__` enforces finite real values (catching `OverflowError` on oversized integers as `ValueError`), rejects booleans, and checks `math.isclose(..., rel_tol=1e-9, abs_tol=1e-9)`.
+- **Exceptions** (`exceptions.py`): `RetrievalError` and `InvalidRetrievalRequestError`.
+
 ---
 
 ## 4. Future RAG Architecture *(Planned — Not Yet Implemented)*
@@ -208,10 +224,13 @@ Structured TextChunk output (tuple[TextChunk, ...])
 [Implemented: ChromaVectorStore (storage/chroma/)]
         │
         ▼
-[Planned: Retrieval Module & Evaluation] ──▶ Ranked Context + Citations
+[Implemented: DenseRetriever (Phase 3.1)] ──▶ tuple[RetrievedChunk, ...]
         │
         ▼
-[Planned: Gemini API RAG Q&A] ──▶ Grounded Answers + (source, page_number)
+[Planned: Retrieval Evaluation (Phase 3.2) / Hybrid & Reranking]
+        │
+        ▼
+[Planned: Gemini API RAG Q&A + Citations (Phase 3.3)]
         │
         ▼
 [Planned: Quiz & Evaluation Dashboard]
@@ -219,7 +238,8 @@ Structured TextChunk output (tuple[TextChunk, ...])
 
 ### Planned Modules (Status: **Not Yet Implemented**)
 
-1. **Retrieval Module & Evaluation:** Hybrid/dense retrieval interface and formal retrieval-quality evaluation.
-2. **Generation & Grounded Citations:** Query Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) using retrieved context and cite `(source, page_number)`.
-3. **Streamlit Upload & Chat UI:** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A into `app.py`.
-4. **Study & Evaluation Workflows:** Generate ML interview quizzes and measure RAG groundedness quality.
+1. **Retrieval-Quality Evaluation (Phase 3.2):** Benchmark retrieval metrics (`Hit Rate@k`, `MRR`, `Recall@k`) on curated ML queries.
+2. **Generation & Grounded Citations (Phase 3.3):** Query Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) using retrieved `RetrievedChunk` context and cite `(source, page_number)`.
+3. **Hybrid Retrieval & Reranking:** Combine dense retrieval with lexical matching/reranking if evaluation shows gaps.
+4. **Streamlit Upload & Chat UI:** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A into `app.py`.
+5. **Study & Evaluation Workflows:** Generate ML interview quizzes and measure RAG groundedness quality.

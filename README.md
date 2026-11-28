@@ -37,14 +37,18 @@ Technical learning materials are scattered across documents and resources. ML Co
 - **Persistent vector store module (`src/ml_compass/vector_store/`)**:
   - `ChromaVectorStore` backed by ChromaDB `PersistentClient` at `storage/chroma` (collection `ml_compass_chunks`, cosine HNSW space, excluded from Git via `.gitignore`)
   - Stores external embeddings with deterministic chunk IDs (`{source}::p{page_number}::c{chunk_index}`), chunk text, and source/page/chunk metadata; validates model/dimension compatibility on reopen
+- **Dense retrieval service (`src/ml_compass/retrieval/`)**:
+  - `DenseRetriever` accepting injected `SentenceTransformerEmbedder` and `ChromaVectorStore` instances (`retrieve(query, *, top_k=5, source=None)`)
+  - Embeds queries once via `embed_query()`, queries ChromaDB with optional exact `source` metadata filtering, and returns immutable, one-indexed `RetrievedChunk` results (`id`, `chunk`, `rank`, `distance`, `similarity_score = 1.0 - distance`) with defensive numerical validation
 - **Automated verification**:
-  - Phase 1 (PDF ingestion and chunking) and Phase 2 (embeddings and persistent ChromaDB vector store) implementation and QA are complete, with **159 passed** tests (`13` smoke, `26` ingestion, `95` chunking, `12` embeddings, `13` vector store)
+  - Phase 1 (PDF ingestion and chunking), Phase 2 (embeddings and persistent ChromaDB vector store), and Phase 3.1 (dense retrieval service) implementation and QA are complete, with **198 passed** tests (`13` smoke, `26` ingestion, `95` chunking, `12` embeddings, `13` vector store, `39` retrieval)
 
 ### Planned Features (Not Yet Implemented)
 
 *(The end-to-end RAG application is not yet wired for interactive use.)*
 
-- Retrieval module and retrieval-quality evaluation
+- Retrieval-quality evaluation (Phase 3.2)
+- Hybrid retrieval and reranking
 - LLM-powered RAG question answering (Gemini API)
 - Source and page citations in generated answers
 - Streamlit PDF upload and chat UI integration
@@ -90,9 +94,14 @@ ML-Compass/
 │       │   ├── __init__.py
 │       │   ├── exceptions.py
 │       │   └── sentence_transformer.py
-│       └── vector_store/
+│       ├── vector_store/
+│       │   ├── __init__.py
+│       │   ├── chroma_store.py
+│       │   ├── exceptions.py
+│       │   └── models.py
+│       └── retrieval/
 │           ├── __init__.py
-│           ├── chroma_store.py
+│           ├── dense_retriever.py
 │           ├── exceptions.py
 │           └── models.py
 ├── tests/
@@ -110,9 +119,13 @@ ML-Compass/
 │       ├── embeddings/
 │       │   ├── __init__.py
 │       │   └── test_sentence_transformer.py
-│       └── vector_store/
+│       ├── vector_store/
+│       │   ├── __init__.py
+│       │   └── test_chroma_store.py
+│       └── retrieval/
 │           ├── __init__.py
-│           └── test_chroma_store.py
+│           ├── test_dense_retriever.py
+│           └── test_models.py
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── ARCHITECTURE_DECISIONS.md

@@ -230,3 +230,30 @@ Chronological record of Antigravity development, testing, verification, and docu
 - **Purpose:** Synchronize all `docs/*.md` files and prompt archives with verified Phase 2 implementation, `159` passing tests, real-model smoke test, and 4-chunk ChromaDB persistence verification.
 - **Actual Implementation Outcome:** Completed (2026-11-28).
 - **Related Test Report:** [TEST_LOG.md — Milestone 2](TEST_LOG.md#milestone-2--embeddings-and-persistent-vector-store).
+
+---
+
+### Milestone 3.1 (Dev) — Dense Retrieval Service & Defensive Model Validation
+
+- **Prompt ID:** `DEV-018` — Archived: [016-phase-3-1-dense-retrieval-dev.md](prompts/016-phase-3-1-dense-retrieval-dev.md)
+- **Purpose:** Implement `src/ml_compass/retrieval/` (`DenseRetriever`, `RetrievedChunk`, `RetrievalError`, `InvalidRetrievalRequestError`) and harden `RetrievedChunk.__post_init__()` numerical/overflow validation (`OverflowError -> ValueError`, `math.isclose` `1e-9`, boolean rejection).
+- **Actual Implementation Outcome:** Completed (`cf41153` Phase 2 untouched; `retrieval/` package created and verified).
+- **Corresponding Test Prompt:** `QA-019` ([017-phase-3-1-dense-retrieval-qa.md](prompts/017-phase-3-1-dense-retrieval-qa.md)).
+
+---
+
+### Milestone 3.1 (QA) — Dense Retrieval, Defensive Model & Overflow Regression Testing
+
+- **Prompt ID:** `QA-019` — Archived: [017-phase-3-1-dense-retrieval-qa.md](prompts/017-phase-3-1-dense-retrieval-qa.md)
+- **Purpose:** Create `tests/unit/retrieval/` (`test_models.py` [24] + `test_dense_retriever.py` [15]) covering `DenseRetriever` spy forwarding, `tmp_path` ChromaDB integration, `RetrievedChunk` defensive validation, and `10**400` overflow regression.
+- **Actual Implementation Outcome:** Completed (`39/39` retrieval tests in `0.54s`; `198/198` full suite in `1.35s` with `5` non-fatal PyMuPDF/SWIG warnings).
+- **Related Test Report:** [TEST_LOG.md — Milestone 3.1](TEST_LOG.md#milestone-31--dense-retrieval-service).
+
+---
+
+### Phase 3.1 Documentation Synchronization
+
+- **Prompt ID:** `DOC-020` — Archived: [018-phase-3-1-documentation-sync.md](prompts/018-phase-3-1-documentation-sync.md)
+- **Purpose:** Synchronize `README.md`, `docs/*.md`, and `docs/prompts/` with Phase 3.1 Dense Retrieval implementation, `198` passing tests, and real-model retrieval smoke test.
+- **Actual Implementation Outcome:** Completed (2026-11-28).
+- **Related Test Report:** [TEST_LOG.md — Milestone 3.1](TEST_LOG.md#milestone-31--dense-retrieval-service).

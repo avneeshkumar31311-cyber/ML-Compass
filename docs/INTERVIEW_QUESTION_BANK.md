@@ -410,3 +410,23 @@ Comprehensive interview preparation guide grounded in the actual **ML Compass** 
 ### Advanced Follow-up
 - **Q: Why is a passing 4-chunk ChromaDB persistence test not the same as retrieval-quality evaluation?**
   - **Answer:** Embedding 4 chunks, searching, closing, and reopening `ChromaVectorStore` proves end-to-end persistence and API integration, not that `multi-qa-MiniLM-L6-cos-v1` ranks technical ML queries accurately. Retrieval quality requires a labeled evaluation set measuring Hit Rate@k, MRR, and Recall@k (planned for Phase 3+).
+
+---
+
+## 20. Phase 3.1 — Dense Retrieval Service Q&A
+
+### Basic
+- **Q: How does `DenseRetriever` process a user query without duplicating embedding or database logic?**
+  - **Answer:** `DenseRetriever` accepts injected `SentenceTransformerEmbedder` and `ChromaVectorStore` instances, validates `query`, `top_k`, and optional `source`, calls `embedder.embed_query(query)` once, forwards the vector to `vector_store.search()`, and wraps each hit in a one-indexed `RetrievedChunk`.
+- **Q: What is the difference between `distance` and `similarity_score` in `RetrievedChunk`?**
+  - **Answer:** `distance` is the cosine distance returned by ChromaDB (smaller = closer match), while `similarity_score = 1.0 - distance` is a derived cosine similarity—not a probability or calibrated confidence score.
+
+### Intermediate
+- **Q: How does `DenseRetriever` support `top_k` and `source` metadata filtering, and how are `TextChunk` provenance fields preserved?**
+  - **Answer:** `retrieve()` validates `top_k` (`int > 0`, rejecting `bool`) and forwards `where={"source": source}` when `source` is provided (or `where=None` otherwise). Each `RetrievedChunk` embeds the original `TextChunk` reconstructed from ChromaDB metadata, preserving `source`, `page_number`, and `chunk_index`.
+- **Q: Why does `RetrievedChunk.__post_init__()` check `math.isclose()`, reject booleans, and catch `OverflowError`?**
+  - **Answer:** In Python, `bool` subclasses `int` (`isinstance(True, Real)` is `True`), and huge integers like `10**400` raise `OverflowError` on `float()`. Checking `not isinstance(v, bool)`, catching `OverflowError` into a field-specific `ValueError`, checking `math.isfinite()`, and validating `math.isclose(..., rel_tol=1e-9, abs_tol=1e-9)` prevents corrupt scores from reaching downstream RAG prompts.
+
+### Advanced Follow-up
+- **Q: Why is retrieval-quality evaluation (Phase 3.2) kept separate from `DenseRetriever` (Phase 3.1)?**
+  - **Answer:** Keeping `DenseRetriever` focused on clean, deterministic runtime retrieval allows Phase 3.2 to benchmark `DenseRetriever` (and future hybrid/reranked retrievers) against curated query sets using `Hit Rate@k`, `MRR`, and `Recall@k` without polluting production retrieval code with test harnesses or premature similarity thresholds.

@@ -202,3 +202,41 @@ Permanent record of automated and manual verification runs for **ML Compass**.
   - Embedded `4` chunks with the real model, inserted into ChromaDB, ran similarity search (`3` results returned), closed and reopened the database, and confirmed all `4` stored records remained available and searchable.
   - **Scope Caveat:** This verified integration and persistence only, not formal semantic retrieval-quality evaluation.
 - **Final Verification Status:** **Manually Verified**
+
+---
+
+## Milestone 3.1 — Dense Retrieval Service
+
+### Run 3.1-A: Targeted Retrieval Unit & Integration Suite *(Verified)*
+
+- **Milestone:** 3.1 — Dense Retrieval (`tests/unit/retrieval/test_models.py` [24] + `tests/unit/retrieval/test_dense_retriever.py` [15])
+- **Command Executed:** `.venv/bin/python -m pytest -v tests/unit/retrieval/`
+- **Test Objective:** Verify `DenseRetriever` dependency injection, query/`top_k`/bool/non-int/`source` validation, zero dependency calls on invalid requests, exact query forwarding, single `embed_query()` call, search vector/`top_k`/`where` filter forwarding, empty results, ranking & provenance, error propagation, temporary `tmp_path` ChromaDB integration, and `RetrievedChunk` defensive validation (finite checks, `OverflowError -> ValueError`, boolean rejection, `math.isclose` `1e-9` tolerance, frozen immutability).
+- **Actual Output Summary:** `39 passed, 0 failed, 0 warnings` in `0.54s`
+- **Passed:** 39 | **Failed:** 0 | **Skipped:** 0 | **Warnings:** 0
+- **Final Verification Status:** **Tested / Passed**
+
+### Run 3.1-B: Full Phase 3.1 Regression Suite *(Verified)*
+
+- **Milestone:** Phase 3.1 Complete (`13` smoke + `26` ingestion + `95` chunking + `12` embeddings + `13` vector store + `39` retrieval = `198` total)
+- **Command Executed:** `.venv/bin/python -m pytest -v`
+- **Actual Output Summary:** `198 passed, 0 failed, 5 warnings` in `1.35s`
+- **Passed:** 198 | **Failed:** 0 | **Skipped:** 0
+- **Warnings:** 5 non-fatal PyMuPDF/SWIG `DeprecationWarning`s (`SwigPyPacked`, `SwigPyObject`, `swigvarlink`).
+- **Final Verification Status:** **Tested / Passed**
+
+---
+
+## Milestone 3.1 (Manual Verification) — Real-Model Dense Retrieval Smoke Test
+
+- **Pipeline:** `SentenceTransformerEmbedder -> DenseRetriever -> ChromaVectorStore` (isolated in a temporary directory, cleaned up after test)
+- **Model:** `sentence-transformers/multi-qa-MiniLM-L6-cos-v1` (`384` dimensions)
+- **Test Dataset:** 4 synthetic `TextChunk` records across `optimization.pdf`, `deep_learning.pdf`, and `trees.pdf`
+- **Query:** `"How does gradient descent update model parameters to minimize loss?"`
+- **Observed Top 3 Results:**
+  1. Gradient descent explanation — `optimization.pdf`, page `4`; distance `~0.1841`; similarity `~0.8159`
+  2. Learning-rate explanation — `optimization.pdf`, page `5`; distance `~0.4154`; similarity `~0.5846`
+  3. Backpropagation explanation — `deep_learning.pdf`, page `12`; distance `~0.4743`; similarity `~0.5257`
+- **Source Filter Check:** `source="optimization.pdf"` returned `2` matching results; all distances/similarities were finite, ranks sequential (`1, 2, 3`), and provenance preserved.
+- **Scope Caveat:** Demonstrates real-model integration and sensible retrieval on a small synthetic example; **not** a formal retrieval-quality evaluation or representative benchmark.
+- **Final Verification Status:** **Manually Verified**
