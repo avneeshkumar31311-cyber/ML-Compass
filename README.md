@@ -12,7 +12,7 @@ Technical learning materials are scattered across documents and resources. ML Co
 
 ## Implementation Status
 
-### Implemented Features (Current Foundation)
+### Implemented Features (Current State)
 
 - Repository and Python package structure (`app.py`, `src/ml_compass/`, `tests/`, `docs/`, `data/uploads/`, `storage/`)
 - Initial Streamlit application shell with:
@@ -21,11 +21,16 @@ Technical learning materials are scattered across documents and resources. ML Co
   - Knowledge-base status display indicating no documents are indexed yet
   - Overview of planned capabilities
 - Environment variable template (`.env.example`) with `.env` excluded via `.gitignore`
-- Structured architecture, decision log, and learning note templates in `docs/`
+- Structured architecture, decision log, and learning note documentation in `docs/`
+- Initial smoke test suite in `tests/test_smoke.py`
+- **PDF document ingestion module (`src/ml_compass/ingestion/`)**:
+  - File validation (`validate_pdf_file`) for path checks, `.pdf` extension, and non-empty files
+  - PyMuPDF-based page extraction (`extract_pdf_pages`) with reading-order sorting, one-indexed page metadata, filename-only `source` tracking, and empty-page skipping
+  - Structured immutable dataclasses (`ExtractedPage`, `PDFIngestionResult`) and user-facing exception hierarchy (`PDFIngestionError`, `InvalidPDFError`, `EncryptedPDFError`, `NoExtractableTextError`)
 
 ### Planned Features (Not Yet Implemented)
 
-- PDF document ingestion
+- Streamlit PDF upload UI integration
 - Document preprocessing and chunking
 - Semantic embeddings
 - Vector database integration
@@ -59,8 +64,15 @@ ML-Compass/
 ├── src/
 │   ├── __init__.py
 │   └── ml_compass/
-│       └── __init__.py
+│       ├── __init__.py
+│       └── ingestion/
+│           ├── __init__.py
+│           ├── exceptions.py
+│           ├── models.py
+│           ├── pdf_loader.py
+│           └── pdf_validator.py
 ├── tests/
+│   └── test_smoke.py
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── ARCHITECTURE_DECISIONS.md
