@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# ML models and caches
+models/
+.cache/
+*.joblib
+*.pkl
+*.h5
+*.pt
+*.pth
+
+# Private and uploaded data
+data/uploads/
+data/private/
+
+# Vector database
+storage/chroma/
+chroma_db/
+
+# macOS
+.DS_Store
