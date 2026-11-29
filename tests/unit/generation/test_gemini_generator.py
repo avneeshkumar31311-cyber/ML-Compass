@@ -278,12 +278,51 @@ def test_get_client_passes_http_options_and_sanitizes_init_errors(
     assert "super-secret-key" not in str(exc_info.value)
 
 
-def test_build_config_sets_minimal_thinking_and_deterministic_temperature() -> None:
-    """_build_config disables excessive default thinking while preserving grounding settings."""
+def test_build_config_selects_thinking_level_by_model() -> None:
+    """_build_config uses LOW for gemini-3.8-flash and preserves MINIMAL for gemini-3.6-flash."""
     from google.genai import types
 
-    config = GeminiAnswerGenerator._build_config()
-    assert config.temperature == 0.0
-    assert config.system_instruction is not None
-    assert config.thinking_config is not None
-    assert config.thinking_config.thinking_level == types.ThinkingLevel.MINIMAL
+    default_cfg = GeminiAnswerGenerator._build_config()
+    assert default_cfg.temperature == 0.0
+    assert default_cfg.system_instruction is not None
+    assert default_cfg.thinking_config is not None
+    assert default_cfg.thinking_config.thinking_level == types.ThinkingLevel.LOW
+
+    cfg_38 = GeminiAnswerGenerator._build_config("gemini-3.8-flash")
+    assert cfg_38.thinking_config is not None
+    assert cfg_38.thinking_config.thinking_level == types.ThinkingLevel.LOW
+
+    cfg_36 = GeminiAnswerGenerator._build_config("gemini-3.6-flash")
+    assert cfg_36.thinking_config is not None
+    assert cfg_36.thinking_config.thinking_level == types.ThinkingLevel.MINIMAL
+
+
+def test_generate_answer_forwards_model_specific_thinking_level() -> None:
+    """generate_answer builds ThinkingLevel.LOW for 3.8 Flash and MINIMAL for 3.6 Flash."""
+    from google.genai import types
+
+    chunk = _retrieved(1)
+
+    client_38 = _FakeGeminiClient(response_text="Answer [S1].")
+    gen_38 = GeminiAnswerGenerator(
+        model_name="gemini-3.8-flash",
+        client=client_38,
+        load_env=False,
+    )
+    gen_38.generate_answer("Question?", [chunk])
+    assert (
+        client_38.models.calls[0]["config"].thinking_config.thinking_level
+        == types.ThinkingLevel.LOW
+    )
+
+    client_36 = _FakeGeminiClient(response_text="Answer [S1].")
+    gen_36 = GeminiAnswerGenerator(
+        model_name="gemini-3.6-flash",
+        client=client_36,
+        load_env=False,
+    )
+    gen_36.generate_answer("Question?", [chunk])
+    assert (
+        client_36.models.calls[0]["config"].thinking_config.thinking_level
+        == types.ThinkingLevel.MINIMAL
+    )

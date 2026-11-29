@@ -155,7 +155,7 @@ class GeminiAnswerGenerator:
         return types.HttpOptions(retry_options=retry_options)
 
     @staticmethod
-    def _build_config() -> Any:
+    def _build_config(model_name: str = DEFAULT_GEMINI_MODEL) -> Any:
         """Build GenerateContentConfig using google.genai.types."""
         from google.genai import types
 
@@ -163,9 +163,13 @@ class GeminiAnswerGenerator:
         thinking_cls = getattr(types, "ThinkingConfig", None)
         thinking_level_enum = getattr(types, "ThinkingLevel", None)
         if thinking_cls is not None and thinking_level_enum is not None:
-            thinking_config = thinking_cls(
-                thinking_level=thinking_level_enum.MINIMAL
+            normalized_model = model_name.strip().lower()
+            level = (
+                thinking_level_enum.MINIMAL
+                if normalized_model.startswith("gemini-3.6")
+                else thinking_level_enum.LOW
             )
+            thinking_config = thinking_cls(thinking_level=level)
 
         return types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
@@ -230,7 +234,7 @@ class GeminiAnswerGenerator:
 
         prompt, context_map = build_context_prompt(question, retrieved_chunks)
         client = self._get_client()
-        config = self._build_config()
+        config = self._build_config(self._model_name)
 
         try:
             response = client.models.generate_content(
