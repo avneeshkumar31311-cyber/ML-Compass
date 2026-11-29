@@ -450,3 +450,25 @@ Comprehensive interview preparation guide grounded in the actual **ML Compass** 
 ### Advanced Follow-up
 - **Q: Why is `1.0000` Recall/MRR on our 28-chunk synthetic benchmark not sufficient to declare production retrieval quality solved?**
   - **Answer:** A 28-chunk synthetic corpus has clean boundaries and focused definitions. Real ML PDFs introduce noisy extraction, multi-page derivations, tables, and ambiguous terminology—requiring real-document evaluation sets before deciding whether hybrid retrieval or reranking is needed.
+
+---
+
+## 22. Phase 3.3 — Gemini Grounded Q&A & End-to-End RAG Integration Q&A
+
+### Basic
+- **Q: How does ML Compass's end-to-end backend RAG pipeline work across Phases 1–3?**
+  - **Answer:** PDFs are validated and extracted page-by-page (`ingestion/`), normalized and split per page into `TextChunk`s (`chunking/`), embedded via `SentenceTransformerEmbedder` (`embeddings/`), persisted in `ChromaVectorStore` (`vector_store/`), queried by `DenseRetriever` (`retrieval/`), and answered by `GroundedRAGService` + `GeminiAnswerGenerator` (`generation/`) returning `GroundedAnswer` with verified `SourceCitation`s.
+- **Q: Why separate `DenseRetriever`, `RetrievalEvaluator`, `GeminiAnswerGenerator`, and `GroundedRAGService`?**
+  - **Answer:** Each layer has a single responsibility and clean dependency-injection boundaries, allowing offline unit testing with fakes/spies, independent retrieval benchmarking, and swapping the LLM or retriever without rewriting the rest of the pipeline.
+
+### Intermediate
+- **Q: How do grounded prompting and `GroundedAnswer` protect against prompt injection and fabricated citations?**
+  - **Answer:** `SYSTEM_INSTRUCTION` instructs Gemini to treat retrieved text as untrusted reference material (not instructions) and cite only `[S1]`, `[S2]` markers. `_parse_citations()` and `GroundedAnswer.__post_init__()` reject uncited non-abstentions, unknown/malformed/duplicate markers, and any `SourceCitation` whose `chunk_id`, `source`, `page_number`, or `chunk_index` mismatches `retrieved_chunks`.
+- **Q: How does abstention work in `GroundedRAGService` and `GeminiAnswerGenerator`?**
+  - **Answer:** If `DenseRetriever.retrieve()` returns `()`, `GroundedRAGService` immediately returns an abstention `GroundedAnswer` (`is_abstention=True`, `citations=()`) without calling Gemini. If Gemini responds with `INSUFFICIENT_CONTEXT:`, `GeminiAnswerGenerator` returns `is_abstention=True` with empty citations.
+- **Q: How are transient Gemini HTTP errors retried without retrying invalid API keys or bad requests?**
+  - **Answer:** `GeminiAnswerGenerator._build_http_options()` configures `google.genai.types.HttpRetryOptions` with `attempts=3`, exponential backoff (`exp_base=2.0`, `initial_delay=0.5`, `max_delay=4.0`, `jitter=0.5`), and `http_status_codes=[408, 429, 500, 502, 503, 504]`—retrying transient failures like `503` while failing fast on `400`, `401`, and `403`.
+
+### Advanced Follow-up
+- **Q: Why did QA wrap `run_rag_smoke_test()` in an outer `try/finally`, and why do we run both mocked integration tests and a manual live API smoke test?**
+  - **Answer:** An outer `try/finally` guarantees `generator.close()` and `store.close()` run even if PDF extraction, embedding, or ChromaDB setup fails mid-way, without masking the original exception. Mocked integration tests (`tests/integration/`, `tests/unit/generation/`) run fast and deterministically in CI without network or secrets, whereas the manual live smoke script (`python -m scripts.run_rag_integration_smoke`) verifies real `.env` configuration and actual `gemini-3.8-flash` API behavior.

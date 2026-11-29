@@ -43,17 +43,20 @@ Technical learning materials are scattered across documents and resources. ML Co
 - **Retrieval evaluation framework & controlled benchmark (`src/ml_compass/evaluation/`, `data/evaluation/`, `scripts/`)**:
   - Pure IR metrics (`precision_at_k`, `recall_at_k`, `reciprocal_rank_at_k`, `hit_rate_at_k`, `calculate_retrieval_metrics`) and `RetrievalEvaluator`
   - Controlled synthetic benchmark (`data/evaluation/retrieval_benchmark.json`: `28` chunks, `12` queries across `12` ML topics) runnable via `python -m scripts.run_retrieval_benchmark` using a temporary ChromaDB (`storage/chroma/` untouched)
-- **Automated verification**:
-  - Phase 1, Phase 2, Phase 3.1, and Phase 3.2 implementation and QA are complete, with **288 passed** tests (`13` smoke, `26` ingestion, `95` chunking, `12` embeddings, `13` vector store, `39` retrieval, `90` evaluation)
+- **Gemini grounded Q&A & backend RAG orchestration (`src/ml_compass/generation/`, `scripts/run_rag_integration_smoke.py`)**:
+  - `GeminiAnswerGenerator` using `google-genai>=3.6.1,<4.0.0` (default `gemini-3.8-flash`) with bounded SDK HTTP retry options (`3` attempts, exponential backoff + jitter on transient codes) and `close()` lifecycle cleanup
+  - `GroundedRAGService` orchestrating `DenseRetriever` -> grounded prompt construction -> `GroundedAnswer` with verified `[S1]`, `[S2]` `SourceCitation` mapping, provenance integrity checks, and explicit abstention when context is missing/insufficient
+- **Automated & integration verification**:
+  - Phases 1, 2, and 3 (3.1 Dense Retrieval, 3.2 Retrieval Evaluation, 3.3 Gemini Grounded Q&A & End-to-End Backend Integration) are complete, with **322 passed** tests (`13` smoke, `26` ingestion, `95` chunking, `12` embeddings, `13` vector store, `39` retrieval, `90` evaluation, `28` generation, `6` offline integration)
+  - Manual live end-to-end smoke test (`python -m scripts.run_rag_integration_smoke`) passed (`ml_compass_rag_smoke.pdf` -> `gemini-3.8-flash` -> `[S1]` resolved to page 1, chunk 1; nonexistent `source` filter abstained with 0 citations; `storage/chroma/` untouched)
 
 ### Planned Features (Not Yet Implemented)
 
-*(Phase 3 overall is not yet complete; the end-to-end RAG application is not yet wired for interactive use.)*
+*(Backend RAG modules are complete, but the Streamlit interactive application is not yet wired as a complete RAG UI.)*
 
-- LLM-powered RAG question answering (Gemini API — Phase 3.3)
-- Source and page citations in generated answers (Phase 3.3)
+- Streamlit PDF upload and chat UI integration (Phase 4 — next milestone)
 - Hybrid retrieval and reranking
-- Streamlit PDF upload and chat UI integration
+- Multi-turn conversation memory and persistent chat history
 - Interview quiz generation and end-to-end RAG evaluation dashboard
 
 ## Technology Stack
@@ -65,6 +68,7 @@ Technical learning materials are scattered across documents and resources. ML Co
 - **PyMuPDF** `2.2` (PDF parsing and text extraction)
 - **Sentence Transformers** `6.3.0` (`sentence-transformers/multi-qa-MiniLM-L6-cos-v1` local embeddings)
 - **ChromaDB** `1.5.9` (persistent vector store at `storage/chroma`)
+- **Google GenAI SDK** `google-genai>=3.6.1,<4.0.0` (installed `3.6.1`, default model `gemini-3.8-flash`)
 - **python-dotenv** `1.2.4` (environment configuration)
 - **pytest** `9.2.0` (automated test suites)
 
@@ -112,11 +116,21 @@ ML-Compass/
 │           ├── models.py
 │           ├── retrieval_evaluator.py
 │           └── retrieval_metrics.py
+│       └── generation/
+│           ├── __init__.py
+│           ├── exceptions.py
+│           ├── gemini_generator.py
+│           ├── models.py
+│           └── rag_service.py
 ├── scripts/
 │   ├── __init__.py
+│   ├── run_rag_integration_smoke.py
 │   └── run_retrieval_benchmark.py
 ├── tests/
 │   ├── test_smoke.py
+│   ├── integration/
+│   │   ├── __init__.py
+│   │   └── test_rag_pipeline.py
 │   └── unit/
 │       ├── ingestion/
 │       │   ├── __init__.py
@@ -143,6 +157,11 @@ ML-Compass/
 │           ├── test_retrieval_benchmark.py
 │           ├── test_retrieval_evaluator.py
 │           └── test_retrieval_metrics.py
+│       └── generation/
+│           ├── __init__.py
+│           ├── test_gemini_generator.py
+│           ├── test_models.py
+│           └── test_rag_service.py
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── ARCHITECTURE_DECISIONS.md

@@ -47,3 +47,4 @@ uvicorn==0.54.0
 websockets==17.4
 sentence-transformers==6.3.0
 chromadb==1.5.9
+google-genai>=3.6.1,<4.0.0

@@ -284,3 +284,30 @@ Chronological record of Antigravity development, testing, verification, and docu
 - **Purpose:** Synchronize `README.md`, `docs/*.md`, and `docs/prompts/` with Phase 3.2 evaluation framework, controlled benchmark, `288` passing tests, and real benchmark metrics while keeping Phase 3.3 (Gemini Q&A & citations) upcoming.
 - **Actual Implementation Outcome:** Completed (2026-11-28).
 - **Related Test Report:** [TEST_LOG.md — Milestone 3.2](TEST_LOG.md#milestone-32--retrieval-evaluation-framework--controlled-benchmark).
+
+---
+
+### Milestone 3.3.1 (Dev & QA) — Gemini Grounded Q&A Service
+
+- **Prompt ID:** `DEV-026` / `QA-027` — Archived: [022-phase-3-3-1-gemini-grounded-qa.md](prompts/022-phase-3-3-1-gemini-grounded-qa.md)
+- **Purpose:** Implement `src/ml_compass/generation/` (`GeminiAnswerGenerator`, `GroundedRAGService`, `GroundedAnswer`, `SourceCitation`, `GenerationError` hierarchy), update `requirements.txt` to `google-genai>=3.6.1,<4.0.0`, harden citation-to-`retrieved_chunks` provenance integrity and bounded `HttpRetryOptions` retries, and add `28` unit tests.
+- **Actual Implementation Outcome:** Completed (`28/28` generation tests passing with fake/mocked clients; `google-genai==3.6.1` verified; live Gemini API generation verified with `.env`).
+- **Related Test Report:** [TEST_LOG.md — Milestone 3.3](TEST_LOG.md#milestone-33--gemini-grounded-qa--end-to-end-backend-integration).
+
+---
+
+### Milestone 3.3.2 (Dev, QA & Live Smoke) — End-to-End RAG Integration
+
+- **Prompt ID:** `DEV-028` / `QA-029` — Archived: [023-phase-3-3-2-e2e-rag-integration.md](prompts/023-phase-3-3-2-e2e-rag-integration.md)
+- **Purpose:** Create `scripts/run_rag_integration_smoke.py` and `tests/integration/test_rag_pipeline.py`, harden outer `try/finally` resource cleanup across all failure paths, run offline integration (`6/6`) and full regression (`322/322`) suites, and execute the live end-to-end Gemini smoke test.
+- **Actual Implementation Outcome:** Completed (`6/6` integration tests, `322/322` full suite, `pip check` clean; live smoke test exited `0` resolving `[S1]` to `ml_compass_rag_smoke.pdf` page `1` chunk `1` and abstaining on nonexistent source).
+- **Related Test Report:** [TEST_LOG.md — Milestone 3.3](TEST_LOG.md#milestone-33--gemini-grounded-qa--end-to-end-backend-integration).
+
+---
+
+### Phase 3 Final Documentation Synchronization
+
+- **Prompt ID:** `DOC-030` — Archived: [024-phase-3-documentation-sync.md](prompts/024-phase-3-documentation-sync.md)
+- **Purpose:** Synchronize `README.md`, `docs/*.md`, and `docs/prompts/` following completion of Phase 3.3.1 and Phase 3.3.2, marking Phase 3 complete and Phase 4 (Streamlit UI) next.
+- **Actual Implementation Outcome:** Completed (2026-11-29).
+- **Related Test Report:** [TEST_LOG.md — Milestone 3.3](TEST_LOG.md#milestone-33--gemini-grounded-qa--end-to-end-backend-integration).

@@ -281,3 +281,49 @@ Permanent record of automated and manual verification runs for **ML Compass**.
 
 - **Interpretation & Scope Caveat:** All `12` queries retrieved their single labelled relevant chunk at rank `1`. Precision decreases with `K` (`1/3 = 0.3333` -> `1/5 = 0.2000`) because each query has only one labelled relevant chunk. This is a small controlled synthetic development benchmark, **not** representative real-world evidence.
 - **Final Verification Status:** **Manually Verified**
+
+---
+
+## Milestone 3.3 — Gemini Grounded Q&A & End-to-End Backend Integration
+
+### Run 3.3-A: Generation Unit Tests (Mocked / Fake Gemini Clients) *(Verified)*
+
+- **Milestone:** 3.3.1 — Gemini Grounded Q&A (`tests/unit/generation/`: `test_models.py`, `test_gemini_generator.py`, `test_rag_service.py`)
+- **Command Executed:** `.venv/bin/python -m pytest -q tests/unit/generation`
+- **Test Objective:** Verify `SourceCitation`/`GroundedAnswer` invariants, marker-to-`retrieved_chunks` provenance integrity, duplicate/malformed/out-of-range marker rejection, uncited non-abstention rejection, prompt-injection marker isolation, bounded `HttpOptions`/`HttpRetryOptions` retry config, sanitized `LLMGenerationError`, `close()` lifecycle, and `GroundedRAGService` orchestration + abstention without calling Gemini.
+- **Actual Output Summary:** `28 passed, 0 failed, 0 warnings` in `0.42s`
+- **Passed:** 28 | **Failed:** 0 | **Skipped:** 0 | **Warnings:** 0
+- **Final Verification Status:** **Tested / Passed**
+
+### Run 3.3-B: Offline End-to-End RAG Integration Suite *(Verified)*
+
+- **Milestone:** 3.3.2 — End-to-End RAG Integration (`tests/integration/test_rag_pipeline.py`)
+- **Command Executed:** `.venv/bin/python -m pytest -q tests/integration`
+- **Test Objective:** Verify full `PDF -> extract_pdf_pages -> chunk_pages -> fake embedder -> tmp_path ChromaDB -> DenseRetriever -> GroundedRAGService -> fake Gemini` pipeline plus failure-path resource cleanup (`extract_pdf_pages`, `embed_documents`, `ChromaVectorStore.__init__`/`upsert_chunks`, and Gemini API failure).
+- **Actual Output Summary:** `6 passed, 0 failed, 5 warnings` in `1.12s`
+- **Passed:** 6 | **Failed:** 0 | **Skipped:** 0 | **Warnings:** 5 existing PyMuPDF/SWIG warnings.
+- **Final Verification Status:** **Tested / Passed**
+
+### Run 3.3-C: Full Phase 3 Regression Suite & Dependency Check *(Verified)*
+
+- **Milestone:** Phase 3 Complete (`13` smoke + `26` ingestion + `95` chunking + `12` embeddings + `13` vector store + `39` retrieval + `90` evaluation + `28` generation + `6` integration = `322` total)
+- **Commands Executed:**
+  - `.venv/bin/python -m pytest -q` -> `322 passed, 0 failed, 5 warnings` in `1.79s`
+  - `.venv/bin/python -m py_compile scripts/run_rag_integration_smoke.py` -> exit code `0`
+  - `.venv/bin/python -m pip check` -> `No broken requirements found.` (`google-genai==3.6.1`)
+- **Passed:** 322 | **Failed:** 0 | **Skipped:** 0
+- **Warnings:** 5 existing non-fatal PyMuPDF/SWIG `DeprecationWarning`s (`SwigPyPacked`, `SwigPyObject`, `swigvarlink`).
+- **Final Verification Status:** **Tested / Passed**
+
+---
+
+## Milestone 3.3 (Manual Verification) — Live Gemini End-to-End RAG Smoke Test
+
+- **Command Executed:** `python -m scripts.run_rag_integration_smoke` (exit code `0`)
+- **Pipeline Exercised:** Synthetic PDF (`ml_compass_rag_smoke.pdf`, `1` page, `1` chunk) -> `extract_pdf_pages()` -> `chunk_pages()` -> real `SentenceTransformerEmbedder` -> temporary ChromaDB (`tempfile.TemporaryDirectory()`) -> `DenseRetriever` -> `GroundedRAGService` -> live Gemini `gemini-3.8-flash` (using configured `.env`).
+- **Observed Results:**
+  - Grounded answer returned with `[S1]` citation resolved to `ml_compass_rag_smoke.pdf`, page `1`, chunk `1`.
+  - Nonexistent `source` filter returned an explicit abstention (`is_abstention=True`, zero citations) without calling Gemini.
+  - Temporary ChromaDB and Gemini client resources cleaned up; persistent `storage/chroma/` was not modified.
+- **Distinction Note:** Automated unit/integration tests (`28` generation + `6` integration) use fake/mocked Gemini clients and run offline; this manual smoke run verified live Gemini API integration end-to-end.
+- **Final Verification Status:** **Manually Verified**

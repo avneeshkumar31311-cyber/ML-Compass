@@ -14,19 +14,19 @@ Permanent engineering, architecture, testing, and interview-readiness record for
 
 ---
 
-## Current Milestone Status — Phase 3.2 Complete (Retrieval Evaluation & Controlled Benchmark)
+## Current Milestone Status — Phase 3 Complete (Retrieval, Evaluation, Gemini Grounded Q&A & Backend Integration)
 
 - **Phase 1 (Ingestion & Chunking):** Completed, tested (`134` tests), committed (`4ae02de`), and pushed to GitHub.
 - **Phase 2 (Embeddings & Persistent Vector Store):** Completed, tested (`159` total tests), committed (`cf41153`), and pushed to GitHub.
 - **Phase 3.1 (Dense Retrieval Service):** Completed, tested (`198` total tests), committed (`38d2518`), and pushed to GitHub.
-- **Phase 3.2 (Retrieval Evaluation Framework & Controlled Benchmark):** Implementation, QA, and real-model benchmark execution completed (`src/ml_compass/evaluation/`, `data/evaluation/retrieval_benchmark.json`, `scripts/run_retrieval_benchmark.py`). *Note: Phase 3 overall is not yet complete; Phase 3.3 (Gemini grounded Q&A & citations) is upcoming.*
-- **Automated Testing:** Passed (**288 passed, 0 failed**, `5` existing non-fatal PyMuPDF/SWIG `DeprecationWarning`s):
-  - Smoke tests: `13` | Ingestion: `26` | Chunking: `95` | Embeddings: `12` | Vector store: `13` | Retrieval: `39`
-  - Evaluation (`tests/unit/evaluation/`): `90` (`75` framework tests + `15` benchmark QA tests)
-- **Real Benchmark Execution (`python -m scripts.run_retrieval_benchmark`, exit code `0`, temporary ChromaDB):**
-  - `K=3`: `Precision@3=0.3333`, `Recall@3=1.0000`, `MRR@3=1.0000`, `Hit Rate@3=1.0000`
-  - `K=5`: `Precision@5=0.2000`, `Recall@5=1.0000`, `MRR@5=1.0000`, `Hit Rate@5=1.0000`
-  - All `12` queries retrieved their single labelled relevant chunk at rank `1`; Precision decreases with `K` because each query has one relevant chunk. *Controlled synthetic development benchmark only, not representative real-world evidence.*
+- **Phase 3.2 (Retrieval Evaluation & Controlled Benchmark):** Completed, tested (`288` total tests), committed (`d9db182`), and pushed to GitHub.
+- **Phase 3.3 (Gemini Grounded Q&A & End-to-End Backend Integration):** Completed (`src/ml_compass/generation/`, `scripts/run_rag_integration_smoke.py`, `tests/integration/test_rag_pipeline.py`).
+- **Automated Testing:** Passed (**322 passed, 0 failed**, `5` existing non-fatal PyMuPDF/SWIG `DeprecationWarning`s):
+  - Smoke: `13` | Ingestion: `26` | Chunking: `95` | Embeddings: `12` | Vector store: `13` | Retrieval: `39` | Evaluation: `90` | Generation (`tests/unit/generation/`): `28` | Offline E2E Integration (`tests/integration/`): `6`
+- **Live Gemini API & End-to-End Smoke Test (`python -m scripts.run_rag_integration_smoke`, exit code `0`):**
+  - Synthetic PDF `ml_compass_rag_smoke.pdf` (`1` page, `1` chunk) -> real Sentence Transformers embeddings -> temporary ChromaDB -> real Gemini `gemini-3.8-flash` (`google-genai==3.6.1`, configured `.env`) -> cited `[S1]` resolved to `ml_compass_rag_smoke.pdf`, page `1`, chunk `1`.
+  - Nonexistent `source` filter returned an abstention with zero citations; temporary database and Gemini client cleaned up; persistent `storage/chroma/` untouched.
+- **Next Milestone:** **Phase 4 — Streamlit Upload & Chat UI Integration** (note: the Streamlit interactive app is not yet wired as a complete RAG UI).
 
 ---
 
@@ -67,9 +67,11 @@ Permanent engineering, architecture, testing, and interview-readiness record for
 | Retrieval unit/integration tests (`tests/unit/retrieval/`) | **Implemented & Tested** | 39 tests passing (`24` model validation + `15` retriever/ChromaDB tests) |
 | Retrieval evaluation framework (`src/ml_compass/evaluation/`) | **Implemented & Tested** | `Precision@K`, `Recall@K`, `MRR@K`, `Hit Rate@K`, `RetrievalEvaluator` (`75` framework tests) |
 | Controlled ML benchmark & runner (`data/evaluation/`, `scripts/`) | **Implemented, Tested & Executed** | `28` synthetic chunks, `12` queries, `15` benchmark QA tests (`90` eval tests total), temp ChromaDB |
-| PDF upload UI wiring in `app.py` | **Not Yet Implemented (Planned)** | `app.py` does not expose `st.file_uploader` yet |
-| Gemini RAG Q&A & citations (Phase 3.3) | **Not Yet Implemented (Planned)** | `.env.example` defines keys, no API client implemented yet |
+| Gemini grounded Q&A & RAG service (`src/ml_compass/generation/`) | **Implemented, Tested & Live-Smoke-Verified** | `GeminiAnswerGenerator` (`gemini-3.8-flash`, SDK retries), `GroundedRAGService`, `GroundedAnswer`, `SourceCitation` (`28` unit tests) |
+| Offline & live E2E RAG integration (`scripts/run_rag_integration_smoke.py`, `tests/integration/`) | **Implemented, Tested & Live-Verified** | `6` offline E2E tests (including failure-path cleanup) + live smoke test (`ml_compass_rag_smoke.pdf` -> `[S1]` + abstention) |
+| PDF upload UI wiring in `app.py` | **Not Yet Implemented (Planned)** | `app.py` does not expose `st.file_uploader` yet (Phase 4 — next) |
 | Hybrid retrieval & reranking | **Not Yet Implemented (Planned)** | Dense + lexical/hybrid ranking and reranking |
+| Multi-turn memory & persistent chat history | **Not Yet Implemented (Planned)** | Scheduled for later phases |
 | OCR for scanned PDFs | **Not Yet Implemented (Planned)** | Scanned PDFs raise `NoExtractableTextError` |
 | Interview quiz & RAG evaluation dashboard | **Not Yet Implemented (Planned)** | Scheduled for later phases |
 
@@ -86,12 +88,13 @@ Permanent engineering, architecture, testing, and interview-readiness record for
 - **pytest:** `9.2.0` — Automated unit and smoke testing
 - **Sentence Transformers:** `6.3.0` — Local dense text embeddings (`sentence-transformers/multi-qa-MiniLM-L6-cos-v1`, 384-dim)
 - **ChromaDB:** `1.5.9` — Persistent local vector database (`PersistentClient` at `storage/chroma/`)
+- **Google GenAI SDK:** `google-genai>=3.6.1,<4.0.0` (installed `3.6.1`) — Gemini API client (`gemini-3.8-flash` default) with bounded `HttpRetryOptions`
 
 *(All installed dependencies verified in `.venv` via `python -m pip check` with zero broken requirements.)*
 
 ### Planned Additions (Not Yet Installed)
 
-- **Gemini API** — Grounded answer and quiz generation (`GEMINI_API_KEY` in `.env.example`)
+- None currently pending for backend RAG; Streamlit UI integration uses existing `streamlit==1.67.0`.
 
 ---
 
@@ -116,7 +119,8 @@ Permanent engineering, architecture, testing, and interview-readiness record for
   4. `4ae02de` — `feat: complete Phase 1 PDF ingestion and chunking`
   5. `cf41153` — `feat: add embeddings and persistent vector store` (Phase 2 committed & pushed)
   6. `38d2518` — `feat: add dense retrieval service` (Phase 3.1 committed & pushed)
-- **Uncommitted Working Tree (as of this memo):** Phase 3.2 evaluation (`src/ml_compass/evaluation/`), controlled benchmark (`data/evaluation/retrieval_benchmark.json`, `scripts/run_retrieval_benchmark.py`), evaluation & benchmark tests (`tests/unit/evaluation/`), and Phase 3.2 `docs/`/`README.md` updates await review and commit. `storage/chroma/` remains excluded by `.gitignore`.
+  7. `d9db182` — `feat: add retrieval evaluation and benchmark` (Phase 3.2 committed & pushed)
+- **Uncommitted Working Tree (as of this memo):** Phase 3.3 (`requirements.txt`, `src/ml_compass/generation/`, `scripts/run_rag_integration_smoke.py`, `tests/unit/generation/`, `tests/integration/`, updated `README.md`, and Phase 3 `docs/` updates) awaits review and commit. `storage/chroma/` remains excluded by `.gitignore`.
 - **Branching/Commit Discipline:** Changes are implemented in clean phases (Dev -> Automated QA -> Manual Verification -> Documentation) without committing unverified secrets, `.venv`, uploads, or test artifacts.
 
 ---
@@ -136,27 +140,46 @@ ML-Compass/
 │       │   ├── models.py
 │       │   ├── pdf_loader.py
 │       │   └── pdf_validator.py
-│       └── chunking/
-│           ├── __init__.py
-│           ├── models.py
-│           ├── text_chunker.py
-│           └── text_preprocessor.py
+│       ├── chunking/
+│       │   ├── __init__.py
+│       │   ├── models.py
+│       │   ├── text_chunker.py
+│       │   └── text_preprocessor.py
 │       ├── embeddings/
 │       │   ├── __init__.py
 │       │   ├── exceptions.py
 │       │   └── sentence_transformer.py
-│       └── vector_store/
+│       ├── vector_store/
+│       │   ├── __init__.py
+│       │   ├── chroma_store.py
+│       │   ├── exceptions.py
+│       │   └── models.py
+│       ├── retrieval/
+│       │   ├── __init__.py
+│       │   ├── dense_retriever.py
+│       │   ├── exceptions.py
+│       │   └── models.py
+│       ├── evaluation/
+│       │   ├── __init__.py
+│       │   ├── exceptions.py
+│       │   ├── models.py
+│       │   ├── retrieval_evaluator.py
+│       │   └── retrieval_metrics.py
+│       └── generation/
 │           ├── __init__.py
-│           ├── chroma_store.py
 │           ├── exceptions.py
-│           └── models.py
-│       └── retrieval/
-│           ├── __init__.py
-│           ├── dense_retriever.py
-│           ├── exceptions.py
-│           └── models.py
+│           ├── gemini_generator.py
+│           ├── models.py
+│           └── rag_service.py
+├── scripts/
+│   ├── __init__.py
+│   ├── run_rag_integration_smoke.py
+│   └── run_retrieval_benchmark.py
 ├── tests/
 │   ├── test_smoke.py
+│   ├── integration/
+│   │   ├── __init__.py
+│   │   └── test_rag_pipeline.py
 │   └── unit/
 │       ├── ingestion/
 │       │   ├── __init__.py
@@ -170,13 +193,24 @@ ML-Compass/
 │       ├── embeddings/
 │       │   ├── __init__.py
 │       │   └── test_sentence_transformer.py
-│       └── vector_store/
+│       ├── vector_store/
+│       │   ├── __init__.py
+│       │   └── test_chroma_store.py
+│       ├── retrieval/
+│       │   ├── __init__.py
+│       │   ├── test_dense_retriever.py
+│       │   └── test_models.py
+│       ├── evaluation/
+│       │   ├── __init__.py
+│       │   ├── test_models.py
+│       │   ├── test_retrieval_benchmark.py
+│       │   ├── test_retrieval_evaluator.py
+│       │   └── test_retrieval_metrics.py
+│       └── generation/
 │           ├── __init__.py
-│           └── test_chroma_store.py
-│       └── retrieval/
-│           ├── __init__.py
-│           ├── test_dense_retriever.py
-│           └── test_models.py
+│           ├── test_gemini_generator.py
+│           ├── test_models.py
+│           └── test_rag_service.py
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── ARCHITECTURE_DECISIONS.md
@@ -193,10 +227,29 @@ ML-Compass/
 │   │   ├── 004-phase-1-1-pdf-ingestion-qa.md
 │   │   ├── 005-phase-1-1-manual-verification.md
 │   │   ├── 006-documentation-memo-init.md
-│   │   └── 007-phase-1-1-documentation-update.md
+│   │   ├── 007-phase-1-1-documentation-update.md
+│   │   ├── 008-phase-1-1-documentation-update-v2.md
+│   │   ├── 009-phase-1-2-chunking-dev.md
+│   │   ├── 010-phase-1-2-chunking-qa.md
+│   │   ├── 011-phase-1-2-chunking-fixes.md
+│   │   ├── 012-phase-1-final-verification-and-docs.md
+│   │   ├── 013-phase-2-embeddings-and-vector-store-dev.md
+│   │   ├── 014-phase-2-qa.md
+│   │   ├── 015-phase-2-documentation-sync.md
+│   │   ├── 016-phase-3-1-dense-retrieval-dev.md
+│   │   ├── 017-phase-3-1-dense-retrieval-qa.md
+│   │   ├── 018-phase-3-1-documentation-sync.md
+│   │   ├── 019-phase-3-2-1-evaluation-framework.md
+│   │   ├── 020-phase-3-2-2-benchmark-and-qa.md
+│   │   ├── 021-phase-3-2-documentation-sync.md
+│   │   ├── 022-phase-3-3-1-gemini-grounded-qa.md
+│   │   ├── 023-phase-3-3-2-e2e-rag-integration.md
+│   │   └── 024-phase-3-documentation-sync.md
 │   └── test-reports/
 │       └── phase-1-1-pdf-ingestion-test-report.md
 ├── data/
+│   ├── evaluation/
+│   │   └── retrieval_benchmark.json
 │   └── uploads/
 ├── storage/
 ├── .env.example
@@ -224,17 +277,30 @@ ML-Compass/
 9. **Milestone 2 — Embeddings & Persistent Vector Store:** Added `sentence-transformers==6.3.0` and `chromadb==1.5.9` to `requirements.txt` (verified via `python -m pip check`); implemented `src/ml_compass/embeddings/` (`SentenceTransformerEmbedder`, custom exceptions, `get_embedding_dimension()`) and `src/ml_compass/vector_store/` (`ChromaVectorStore`, `VectorSearchResult`, custom exceptions); added `25` unit/integration tests (`12` embeddings + `13` vector store); verified `159 passed, 0 failed`, real-model smoke test, manual 4-chunk ChromaDB persistence test, and committed in `cf41153`.
 10. **Milestone 3.1 — Dense Retrieval Service:** Implemented `src/ml_compass/retrieval/` (`DenseRetriever`, `RetrievedChunk`), hardened `RetrievedChunk.__post_init__()`, added `39` tests, verified `198 passed, 0 failed`, and committed in `38d2518`.
 11. **Milestone 3.2 — Retrieval Evaluation & Controlled Benchmark:** Implemented `src/ml_compass/evaluation/` (`75` framework tests), created `data/evaluation/retrieval_benchmark.json` (`28` chunks, `12` queries) and `scripts/run_retrieval_benchmark.py` (`15` QA tests), fixed loader validation/duplicate/CLI path issues, verified `288 passed, 0 failed`, and ran the real benchmark (`K=3` & `K=5`, exit code `0`).
+12. **Milestone 3.3.1 — Gemini Grounded Q&A:** Implemented `src/ml_compass/generation/` with validated immutable models (`GroundedAnswer`, `SourceCitation`) enforcing strict `[S#]` citation-marker mapping, provenance matching, duplicate/malformed/out-of-range rejection, and abstention invariants; built `GeminiAnswerGenerator` (with `google-genai>=3.6.1,<4.0.0`, `DEFAULT_GEMINI_MODEL="gemini-3.8-flash"`, bounded `HttpOptions`/`HttpRetryOptions` SDK retries, and `close()` lifecycle cleanup) and `GroundedRAGService`. Added `28` mocked unit tests (no live API calls in `pytest`), and verified citation `[S1]` generation and abstention behavior in a manual live Gemini API smoke check.
+13. **Milestone 3.3.2 — End-to-End RAG Integration:** Created `scripts/run_rag_integration_smoke.py` and `tests/integration/test_rag_pipeline.py` connecting synthetic PDF creation (`ml_compass_rag_smoke.pdf`), `extract_pdf_pages()`, `chunk_pages()`, `SentenceTransformerEmbedder`, `ChromaVectorStore`, `DenseRetriever`, `GeminiAnswerGenerator`, and `GroundedRAGService`. Added `6` offline mocked integration tests (including outer `try/finally` failure-path cleanup tests), bringing the full automated regression suite to `322 passed, 0 failed, 5 existing non-fatal warnings`. Separately, executed the live PDF-to-Gemini smoke script (`python -m scripts.run_rag_integration_smoke`, exit code `0`) using a temporary ChromaDB (`tempfile.TemporaryDirectory()`, leaving persistent `storage/chroma/` untouched), resolving grounded citation `[S1]` to `ml_compass_rag_smoke.pdf` page `1`, chunk `1`, and verifying no-context abstention on `nonexistent_document.pdf`.
 
 ---
 
 ## 9. Actual Architecture
 
-The codebase currently follows a strict four-part layered separation:
+The codebase implements a layered backend RAG architecture plus a separate offline evaluation harness, while `app.py` remains a foundation-only UI shell:
 
-1. **Presentation Layer (`app.py`):** Renders the Streamlit landing UI (`ML Compass`) using constants from `src/ml_compass/__init__.py`. Contains no file uploaders, chat state, vector database code, or LLM calls.
-2. **Domain Ingestion Layer (`src/ml_compass/ingestion/`):** Pure Python package with zero dependencies on Streamlit or LLM SDKs. Transforms a local `str | Path` PDF into an immutable `PDFIngestionResult` containing one-indexed `ExtractedPage` records or raises a clear `PDFIngestionError` subclass.
-3. **Domain Chunking Layer (`src/ml_compass/chunking/`):** Pure Python (standard library only) package accepting `Iterable[ExtractedPage]`, normalizing text conservatively, and producing immutable `TextChunk` records per page with preserved `source`, `page_number`, and per-page `chunk_index`.
-4. **Embeddings & Vector Storage Layers (`src/ml_compass/embeddings/`, `src/ml_compass/vector_store/`):** Lazy-loading `SentenceTransformerEmbedder` produces normalized `float32` vectors; `ChromaVectorStore` persists `TextChunk` documents, metadata, and external embeddings in `storage/chroma/` with deterministic IDs and cosine similarity search.
+1. **Presentation (`app.py`):** Foundation-only Streamlit landing page using constants from `src/ml_compass/__init__.py`. No complete PDF upload, indexing, or chat UI exists yet (planned for Phase 4).
+2. **Ingestion (`src/ml_compass/ingestion/`):** Pure Python PDF validation (`validate_pdf_file`) and PyMuPDF text extraction (`extract_pdf_pages`) producing immutable `PDFIngestionResult` and one-indexed `ExtractedPage` records or raising `PDFIngestionError` subclasses.
+3. **Chunking (`src/ml_compass/chunking/`):** Standard-library-only conservative text normalization (`normalize_text`) and page-aware `TextChunk` creation (`chunk_pages`) preserving `source`, `page_number`, and per-page `chunk_index`.
+4. **Embeddings (`src/ml_compass/embeddings/`):** Lazy-loaded `SentenceTransformerEmbedder` (`multi-qa-MiniLM-L6-cos-v1`) generating normalized `384`-dimensional `float32` embeddings with sequence-length guards.
+5. **Vector Storage (`src/ml_compass/vector_store/`):** `ChromaVectorStore` managing persistent vector indexing (`storage/chroma/`, cosine HNSW space, deterministic IDs, compatibility checks, and `close()` lifecycle cleanup).
+6. **Retrieval (`src/ml_compass/retrieval/`):** `DenseRetriever` performing top-K semantic retrieval over `ChromaVectorStore`, optional `source` metadata filtering, and distance-to-similarity conversion into `RetrievedChunk` records.
+7. **Evaluation (`src/ml_compass/evaluation/`):** `RetrievalEvaluator` and pure IR retrieval metrics (`precision_at_k`, `recall_at_k`, `reciprocal_rank_at_k`, `hit_rate_at_k`); this is an offline evaluation component, not a mandatory runtime stage.
+8. **Generation & Orchestration (`src/ml_compass/generation/`):** `GroundedRAGService` and `GeminiAnswerGenerator` producing grounded `GroundedAnswer` responses with strict `[S#]` citation provenance validation and insufficient-context abstention.
+
+**Runtime Data Flow:**
+- **Indexing:** `PDF -> Ingestion -> Chunking -> Embeddings -> ChromaDB`
+- **Q&A:** `Question -> DenseRetriever -> GroundedRAGService -> GeminiAnswerGenerator -> GroundedAnswer with citations`
+
+**Offline Evaluation Workflow (Separate from Runtime Q&A):**
+- `data/evaluation/retrieval_benchmark.json -> scripts/run_retrieval_benchmark.py -> RetrievalEvaluator -> DenseRetriever -> RetrievalEvaluationReport` (measured against a temporary ChromaDB without modifying `storage/chroma/`).
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module diagram and data flow.
 
@@ -242,7 +308,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module diagram and data flow
 
 ## 10. Module Responsibilities
 
-- `app.py`: Streamlit page setup, sidebar KB status summary, welcome banner, metrics (`0` indexed docs/chunks, `Foundation Only`), and planned capabilities grid.
+- `app.py`: Foundation-only Streamlit landing page setup, sidebar KB status summary, welcome banner, metrics (`0` indexed docs/chunks, `Foundation Only`), and planned capabilities grid (no PDF upload or chat UI implemented yet).
 - `src/ml_compass/__init__.py`: Application constants (`APP_TITLE`, `APP_SUBTITLE`, `APP_VERSION`).
 - `src/ml_compass/ingestion/exceptions.py`: User-facing exception hierarchy (`PDFIngestionError`, `InvalidPDFError`, `EncryptedPDFError`, `NoExtractableTextError`).
 - `src/ml_compass/ingestion/models.py`: Immutable dataclasses `ExtractedPage` and `PDFIngestionResult`.
@@ -260,6 +326,22 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module diagram and data flow
 - `src/ml_compass/vector_store/models.py`: Immutable `VectorSearchResult(id, chunk, distance)` dataclass.
 - `src/ml_compass/vector_store/chroma_store.py`: `ChromaVectorStore` (`PersistentClient`, `storage/chroma`, `ml_compass_chunks`, cosine HNSW space, deterministic IDs, `upsert_chunks`, `search`, `count`, `delete_by_source`, `close`, compatibility validation).
 - `src/ml_compass/vector_store/__init__.py`: Public vector-store API exports.
+- `src/ml_compass/retrieval/exceptions.py`: Retrieval exception hierarchy (`RetrievalError`, `InvalidRetrievalRequestError`).
+- `src/ml_compass/retrieval/models.py`: Immutable `RetrievedChunk(chunk_id, chunk, distance, similarity, rank)` dataclass with 1-indexed rank, finite distance, and `[0.0, 1.0]` similarity invariants.
+- `src/ml_compass/retrieval/dense_retriever.py`: `DenseRetriever` orchestrating query validation, `SentenceTransformerEmbedder.embed_query()`, `ChromaVectorStore.search()`, optional `source` filtering, distance-to-similarity conversion, and ranked `RetrievedChunk` assembly.
+- `src/ml_compass/retrieval/__init__.py`: Public retrieval API exports.
+- `src/ml_compass/evaluation/exceptions.py`: Evaluation exception hierarchy (`EvaluationError`, `InvalidEvaluationRequestError`).
+- `src/ml_compass/evaluation/models.py`: Immutable `EvaluationQuery`, `RetrievalMetrics`, `QueryEvaluationResult`, and `RetrievalEvaluationReport` dataclasses.
+- `src/ml_compass/evaluation/retrieval_metrics.py`: Pure IR metric functions (`precision_at_k`, `recall_at_k`, `reciprocal_rank_at_k`, `hit_rate_at_k`, `calculate_retrieval_metrics`).
+- `src/ml_compass/evaluation/retrieval_evaluator.py`: Offline `RetrievalEvaluator` harness executing `DenseRetriever` across `EvaluationQuery` sets and aggregating macro-averaged metrics (separate from runtime RAG orchestration).
+- `src/ml_compass/evaluation/__init__.py`: Public evaluation API exports.
+- `src/ml_compass/generation/exceptions.py`: Generation exception hierarchy (`GenerationError`, `MissingConfigurationError`, `InvalidGenerationRequestError`, `InvalidCitationError`, `LLMGenerationError`).
+- `src/ml_compass/generation/models.py`: Immutable `SourceCitation` and `GroundedAnswer` dataclasses enforcing `[S#]` marker-to-`retrieved_chunks` provenance integrity, duplicate/malformed/out-of-range rejection, and abstention invariants.
+- `src/ml_compass/generation/gemini_generator.py`: `GeminiAnswerGenerator` (`DEFAULT_GEMINI_MODEL="gemini-3.8-flash"`, lazy `google.genai` import, `HttpOptions`/`HttpRetryOptions` bounded retries, `python-dotenv` config, `build_context_prompt()`, citation parsing, and `close()` lifecycle cleanup).
+- `src/ml_compass/generation/rag_service.py`: `GroundedRAGService` coordinating `DenseRetriever.retrieve()` and `GeminiAnswerGenerator.generate_answer()` (with empty-context abstention short-circuiting).
+- `src/ml_compass/generation/__init__.py`: Public generation API exports.
+- `scripts/run_retrieval_benchmark.py`: CLI benchmark runner (`load_and_validate_benchmark()`, `run_benchmark()`) that loads `data/evaluation/retrieval_benchmark.json`, indexes into a temporary ChromaDB (`tempfile.TemporaryDirectory()`), evaluates `K=3` and `K=5` via `RetrievalEvaluator`, and guarantees store cleanup.
+- `scripts/run_rag_integration_smoke.py`: Manual live E2E backend smoke script (`run_rag_smoke_test()`) creating a synthetic one-page PDF (`ml_compass_rag_smoke.pdf`), running ingestion, chunking, embedding, temporary ChromaDB indexing, dense retrieval, live Gemini grounded generation + `[S1]` verification, and nonexistent-source abstention with outer `try/finally` cleanup (no UI integration).
 
 ---
 
@@ -277,7 +359,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module diagram and data flow
 - **Unverified Complex Layouts:** Real-world multi-column papers, mathematical formulas, and dense tables have not yet been manually verified (only programmatic PyMuPDF fixtures were tested).
 - **Mid-Stream Page Corruption & File Permissions:** `load_page` `FileDataError` handling and OS-level `PermissionError` on unreadable `.pdf` files are not yet exercised by dedicated unit tests.
 - **Upstream PyMuPDF/SWIG Warnings:** Python 3.12 emits 5 non-fatal `DeprecationWarning`s (`SwigPyPacked`, `SwigPyObject`, `swigvarlink`) when importing `pymupdf`.
-- **Uncommitted Changes:** Phase 3.2 (`src/ml_compass/evaluation/`, `data/evaluation/`, `scripts/`, `tests/unit/evaluation/`, updated `README.md`, and Phase 3.2 `docs/` updates) remains uncommitted in the local working tree pending user review. Phases 1 (`4ae02de`), 2 (`cf41153`), and 3.1 (`38d2518`) are committed and pushed to GitHub.
+- **Uncommitted Changes:** Phase 3.3 (`requirements.txt`, `src/ml_compass/generation/`, `scripts/run_rag_integration_smoke.py`, `tests/unit/generation/`, `tests/integration/`, updated `README.md`, and Phase 3 `docs/` updates) remains uncommitted in the local working tree pending user review. Phases 1 (`4ae02de`), 2 (`cf41153`), 3.1 (`38d2518`), and 3.2 (`d9db182`) are committed and pushed to GitHub.
 
 ---
 
@@ -285,16 +367,17 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module diagram and data flow
 
 1. **Phase 1 — Ingestion & Chunking (COMPLETED):** PDF validation, PyMuPDF extraction, conservative text normalization, and page-aware chunking (`134` tests, `4ae02de`).
 2. **Phase 2 — Embeddings & Vector Store (COMPLETED):** `SentenceTransformerEmbedder` (`multi-qa-MiniLM-L6-cos-v1`, `384`-dim) and persistent `ChromaVectorStore` (`storage/chroma/`, `159` tests, `cf41153`).
-3. **Phase 3.1 — Dense Retrieval Service (COMPLETED):** `DenseRetriever`, `RetrievedChunk`, `198` tests (`38d2518`).
-4. **Phase 3.2 — Retrieval Evaluation & Controlled Benchmark (COMPLETED):** `src/ml_compass/evaluation/`, `28`-chunk / `12`-query benchmark, `288/288` tests passing, real benchmark `Recall@3=1.0000`, `MRR@3=1.0000`.
-5. **Phase 3.3 — Gemini Grounded Q&A & Citations (UPCOMING):** Integrate Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) with source/page-cited RAG responses (Phase 3 overall remains in progress).
-6. **Phase 4 — Streamlit Interactive UI:** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A chat into `app.py`.
-7. **Phase 5 — Study & Evaluation Workflows:** Add interview quiz generation, hybrid retrieval/reranking if needed, and end-to-end RAG evaluation metrics.
+3. **Phase 3 — Retrieval, Evaluation & Grounded Q&A (COMPLETED):**
+   - **3.1 Dense Retrieval:** `DenseRetriever`, `RetrievedChunk`, `198` tests (`38d2518`).
+   - **3.2 Retrieval Evaluation & Controlled Benchmark:** `src/ml_compass/evaluation/`, `28`-chunk / `12`-query benchmark, `288` tests (`d9db182`).
+   - **3.3 Gemini Grounded Q&A & Backend Integration:** `src/ml_compass/generation/`, `scripts/run_rag_integration_smoke.py`, `322/322` tests passing, and live Gemini `gemini-3.8-flash` smoke test passed.
+4. **Phase 4 — Streamlit Interactive UI (NEXT):** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A chat into `app.py` (Streamlit app is not yet a complete RAG UI).
+5. **Phase 5 — Study & Future Enhancements:** Add interview quiz generation, hybrid retrieval/reranking, multi-turn memory, persistent chat history, and end-to-end RAG evaluation dashboard.
 
 ---
 
 ## 14. Interview Preparation Strategy
 
-1. **Ground Every Answer in Code:** Practice explaining why `validate_pdf_file` and `extract_pdf_pages` are separated, why `ExtractedPage`, `TextChunk`, `RetrievedChunk`, and `EvaluationQuery` are `frozen=True`, how `_align_overlap_start()` prevents mid-word overlap splits, why `SentenceTransformerEmbedder` loads lazily, how `ChromaVectorStore` enforces compatibility, how `DenseRetriever` + `RetrievedChunk` validate scores, and why `Precision@K` divides by `K` even when fewer results are returned or when `K=5` vs `K=3` on single-relevant-chunk queries.
-2. **Distinguish Implemented vs. Planned Honestly:** Be explicit in interviews about what is already built and tested (foundation UI + PDF ingestion + chunking + embeddings + ChromaDB + dense retrieval + retrieval evaluation & controlled benchmark, 288 tests) versus what is planned (Gemini RAG Q&A & citations in Phase 3.3, real-world corpus evaluation, hybrid retrieval/reranking, Streamlit upload/chat UI, quiz workflows).
+1. **Ground Every Answer in Code:** Practice explaining why `validate_pdf_file` and `extract_pdf_pages` are separated, why `ExtractedPage`, `TextChunk`, `RetrievedChunk`, `EvaluationQuery`, `SourceCitation`, and `GroundedAnswer` are `frozen=True`, how `_align_overlap_start()` prevents mid-word overlap splits, why `SentenceTransformerEmbedder` loads lazily, how `ChromaVectorStore` enforces compatibility, how `GroundedAnswer` verifies `[S#]` marker provenance, how `GeminiAnswerGenerator` configures SDK retries (`HttpRetryOptions`) and treats retrieved text as untrusted data, and why `run_rag_smoke_test()` wraps cleanup in an outer `try/finally`.
+2. **Distinguish Implemented vs. Planned Honestly:** Be explicit in interviews about what is already built and tested (backend RAG pipeline: ingestion, chunking, embeddings, ChromaDB, dense retrieval, evaluation, Gemini grounded Q&A & citations, 322 tests + live smoke test) versus what is planned (Streamlit upload/chat UI in Phase 4, hybrid retrieval/reranking, multi-turn memory, persistent chat history, quiz/dashboard workflows).
 3. **Use the Question Bank:** Drill the tiered questions (Basic -> Intermediate -> Advanced -> Debugging) in [INTERVIEW_QUESTION_BANK.md](INTERVIEW_QUESTION_BANK.md) and review trade-offs in [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md).

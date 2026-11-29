@@ -1,10 +1,10 @@
 # Architecture Overview
 
 > **Status Summary:**
-> - **Implemented & Tested:** Application foundation (`app.py`, `tests/test_smoke.py` [13 tests]), PDF Document Ingestion (`src/ml_compass/ingestion/` [26 tests]), Text Preprocessing & Chunking (`src/ml_compass/chunking/` [95 tests]), Local Embeddings (`src/ml_compass/embeddings/` [12 tests]), Persistent Vector Store (`src/ml_compass/vector_store/` [13 tests]), Dense Retrieval Service (`src/ml_compass/retrieval/` [39 tests]), and Retrieval Evaluation Framework & Controlled Benchmark (`src/ml_compass/evaluation/`, `data/evaluation/`, `scripts/` [90 tests]). Full regression suite: `288 passed, 0 failed` (`5` non-fatal PyMuPDF/SWIG `DeprecationWarning`s).
-> - **Manually Verified:** Phase 1 PDF-to-chunks integration, real `multi-qa-MiniLM-L6-cos-v1` embedding smoke test, 4-chunk ChromaDB persistence integration test, real-model dense retrieval smoke test, and Phase 3.2 controlled benchmark (`python -m scripts.run_retrieval_benchmark` exited `0`; `Recall@3=1.0000`, `MRR@3=1.0000`, `Hit Rate@3=1.0000`, `Precision@3=0.3333`; `Precision@5=0.2000` in temporary ChromaDB).
+> - **Implemented & Tested:** Application foundation (`app.py`, `tests/test_smoke.py` [13 tests]), PDF Document Ingestion (`src/ml_compass/ingestion/` [26 tests]), Text Preprocessing & Chunking (`src/ml_compass/chunking/` [95 tests]), Local Embeddings (`src/ml_compass/embeddings/` [12 tests]), Persistent Vector Store (`src/ml_compass/vector_store/` [13 tests]), Dense Retrieval Service (`src/ml_compass/retrieval/` [39 tests]), Retrieval Evaluation Framework & Controlled Benchmark (`src/ml_compass/evaluation/` [90 tests]), Gemini Grounded Q&A & RAG Orchestration (`src/ml_compass/generation/` [28 tests]), and Offline RAG Integration (`tests/integration/` [6 tests]). Full regression suite: `322 passed, 0 failed` (`5` non-fatal PyMuPDF/SWIG `DeprecationWarning`s).
+> - **Manually Verified:** Phase 1 PDF-to-chunks integration, real `multi-qa-MiniLM-L6-cos-v1` embedding smoke test, 4-chunk ChromaDB persistence integration test, Phase 3.2 controlled benchmark (`Recall@3=1.0000`, `MRR@3=1.0000`), and Phase 3.3.2 live end-to-end RAG smoke test (`python -m scripts.run_rag_integration_smoke` exited `0`, `ml_compass_rag_smoke.pdf` -> `gemini-3.8-flash` -> `[S1]` citation resolved to page 1, chunk 1; nonexistent source abstained).
 > - **Not Supported / Unverified:** OCR for scanned PDFs, complex real-world PDF layouts, and representative real-world PDF benchmark evaluation.
-> - **Planned (Not Yet Implemented):** Gemini Q&A & source/page citations (Phase 3.3 — Phase 3 overall not yet complete), hybrid retrieval & reranking, Streamlit upload/chat UI wiring, and quiz workflows.
+> - **Planned (Not Yet Implemented):** Streamlit upload/chat UI integration (Phase 4 — next), hybrid retrieval & reranking, multi-turn conversation memory, persistent chat history, and quiz/evaluation dashboard workflows.
 > - **Detailed Verification Record:** [TEST_LOG.md](TEST_LOG.md) and [phase-1-1-pdf-ingestion-test-report.md](test-reports/phase-1-1-pdf-ingestion-test-report.md)
 
 ---
@@ -55,11 +55,21 @@ ML-Compass/
 │           ├── models.py
 │           ├── retrieval_evaluator.py
 │           └── retrieval_metrics.py
+│       └── generation/                 # Implemented, Tested & Live-Smoke-Verified
+│           ├── __init__.py
+│           ├── exceptions.py
+│           ├── gemini_generator.py
+│           ├── models.py
+│           └── rag_service.py
 ├── scripts/
 │   ├── __init__.py
+│   ├── run_rag_integration_smoke.py  # Live E2E RAG smoke script (temp PDF & ChromaDB)
 │   └── run_retrieval_benchmark.py      # Controlled benchmark runner (temp ChromaDB)
 ├── tests/
 │   ├── test_smoke.py                   # 13 smoke tests
+│   ├── integration/                    # 6 offline E2E RAG integration tests
+│   │   ├── __init__.py
+│   │   └── test_rag_pipeline.py
 │   └── unit/
 │       ├── ingestion/                  # 26 ingestion unit tests
 │       │   ├── __init__.py
@@ -86,6 +96,11 @@ ML-Compass/
 │           ├── test_retrieval_benchmark.py
 │           ├── test_retrieval_evaluator.py
 │           └── test_retrieval_metrics.py
+│       └── generation/                 # 28 generation unit tests (fake/mocked Gemini client)
+│           ├── __init__.py
+│           ├── test_gemini_generator.py
+│           ├── test_models.py
+│           └── test_rag_service.py
 ├── docs/                               # Architecture, ADRs, memo, logs, interview bank
 ├── data/
 │   ├── evaluation/
@@ -231,14 +246,21 @@ Structured TextChunk output (tuple[TextChunk, ...])
 - **Models & Evaluator (`models.py`, `retrieval_evaluator.py`, `exceptions.py`):** `EvaluationQuery` (`query_id`, `query`, `relevant_chunk_ids: frozenset[str]`), `RetrievalMetrics`, `QueryEvaluationResult`, and `RetrievalEvaluationReport`; `RetrievalEvaluator(retriever).evaluate(queries, *, k=5)` calls `DenseRetriever.retrieve(query, top_k=k)` once per query and macro-averages equally.
 - **Controlled Benchmark (`data/evaluation/retrieval_benchmark.json`, `scripts/run_retrieval_benchmark.py`):** `28` synthetic ML chunks and `12` queries across `12` ML topics, evaluated at `K=3` and `K=5` in an isolated `tempfile.TemporaryDirectory()` ChromaDB (`storage/chroma/` untouched).
 
+### 3.8 Grounded Generation & RAG Orchestration (`src/ml_compass/generation/`) — *Implemented, Tested & Live-Smoke-Verified*
+
+- **`GeminiAnswerGenerator`** (`gemini_generator.py`): Lazily imports `google.genai` (`google-genai>=3.6.1,<4.0.0`), configures `HttpOptions` + `HttpRetryOptions` (`3` attempts, exponential backoff with jitter on transient HTTP codes `408, 429, 500, 502, 503, 504`, excluding `400, 401, 403`), reads `GEMINI_API_KEY` and `GEMINI_MODEL` (default `gemini-3.8-flash`) via `python-dotenv`, builds grounded prompts with `[S1]`, `[S2]` markers treating retrieved text as untrusted reference material, requires at least one valid citation on non-abstentions, and provides `close()` cleanup.
+- **`GroundedRAGService`** (`rag_service.py`): Orchestrates `DenseRetriever.retrieve()` -> `GeminiAnswerGenerator.generate_answer()`, returning an explicit abstention `GroundedAnswer` (`is_abstention=True`, `citations=()`) without calling Gemini when retrieval returns `()`.
+- **`GroundedAnswer` & `SourceCitation`** (`models.py`): Immutable `@dataclass(frozen=True, slots=True)` models validating element types, abstention/citation exclusivity, marker-to-`retrieved_chunks` provenance identity, and duplicate/malformed/out-of-range marker rejection.
+- **Exceptions** (`exceptions.py`): `GenerationError` -> `MissingConfigurationError`, `InvalidGenerationRequestError`, `LLMGenerationError`, `InvalidCitationError`.
+
 ---
 
-## 4. Future RAG Architecture *(Planned — Not Yet Implemented)*
+## 4. Future RAG Architecture *(Phase 4 UI & Future Enhancements Planned)*
 
 ### Runtime RAG Pipeline
 
 ```text
-[Planned UI: Streamlit Upload & Chat]
+[Planned UI (Phase 4): Streamlit Upload & Chat]
         │
         ▼
 [Implemented: PDF Ingestion & Chunking] ──▶ tuple[TextChunk, ...]
@@ -253,7 +275,7 @@ Structured TextChunk output (tuple[TextChunk, ...])
 [Implemented: DenseRetriever (Phase 3.1)] ──▶ tuple[RetrievedChunk, ...]
         │
         ▼
-[Planned: Gemini API RAG Q&A + Citations (Phase 3.3)]
+[Implemented: GroundedRAGService + GeminiAnswerGenerator (Phase 3.3)] ──▶ GroundedAnswer + SourceCitations
         │
         ▼
 [Planned: Quiz & End-to-End Evaluation Dashboard]
@@ -273,7 +295,7 @@ Structured TextChunk output (tuple[TextChunk, ...])
 
 ### Planned Modules (Status: **Not Yet Implemented**)
 
-1. **Generation & Grounded Citations (Phase 3.3):** Query Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) using retrieved `RetrievedChunk` context and cite `(source, page_number)`.
+1. **Streamlit Upload & Chat UI (Phase 4 — Next):** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A into `app.py`.
 2. **Hybrid Retrieval & Reranking:** Combine dense retrieval with lexical matching/reranking if real-world evaluation shows gaps.
-3. **Streamlit Upload & Chat UI:** Wire PDF upload (`data/uploads/`), KB indexing status, and grounded Q&A into `app.py`.
+3. **Multi-Turn Memory & Persistent Chat History:** Session/persisted conversational follow-ups.
 4. **Study & Evaluation Workflows:** Generate ML interview quizzes and measure end-to-end RAG groundedness quality.
