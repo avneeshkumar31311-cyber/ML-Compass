@@ -89,6 +89,7 @@ class _FakeUIRAGService:
         top_k: int = 5,
         source: str | None = None,
         document_id: str | None = None,
+        document_ids: tuple[str, ...] | None = None,
     ) -> GroundedAnswer:
         self.calls.append(
             {
@@ -96,6 +97,7 @@ class _FakeUIRAGService:
                 "top_k": top_k,
                 "source": source,
                 "document_id": document_id,
+                "document_ids": document_ids,
             }
         )
         if self.error is not None:
@@ -209,6 +211,7 @@ def test_app_displays_persistent_counts_and_unambiguous_same_name_and_legacy_lab
     options = at.selectbox[0].options
     assert options == [
         "All indexed documents",
+        "Selected documents (multi-select)",
         "notes.pdf · aaaaaaaa",
         "notes.pdf · bbbbbbbb",
         "notes.pdf · legacy",
@@ -322,7 +325,11 @@ def test_app_individual_delete_same_name_doc_refreshes_scope_and_keeps_chat(
     assert not at.exception
     assert store.deleted_ids == [doc_v1]
     assert [m.value for m in at.sidebar.metric] == ["1", "2"]
-    assert at.selectbox[0].options == ["All indexed documents", "notes.pdf"]
+    assert at.selectbox[0].options == [
+        "All indexed documents",
+        "Selected documents (multi-select)",
+        "notes.pdf",
+    ]
     assert at.selectbox[0].value == "All indexed documents"
     # Existing chat history with citation to deleted doc still renders safely
     assert len(at.chat_message) == 2
@@ -414,3 +421,55 @@ def test_app_surfaces_deletion_failure_safely(
     assert not at.exception
     assert any("Failed to delete" in e.value for e in at.sidebar.error)
     assert [m.value for m in at.sidebar.metric] == ["1", "2"]
+
+
+def test_app_multi_document_selection_empty_guard_and_stale_deletion_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Multi-select forwards document_ids, guards empty selection, and prunes deleted docs."""
+    doc_v1 = "aaaaaaaa11111111" + "0" * 48
+    doc_v2 = "bbbbbbbb22222222" + "0" * 48
+    legacy_id = "legacy:1234567890abcdef"
+    docs = (
+        IndexedDocumentInfo("notes.pdf", doc_v1, 3, is_legacy=False, page_count=2),
+        IndexedDocumentInfo("notes.pdf", doc_v2, 2, is_legacy=False, page_count=1),
+        IndexedDocumentInfo("notes.pdf", legacy_id, 4, is_legacy=True, page_count=2),
+    )
+    store, service = _patch_app_resources(monkeypatch, docs=docs)
+    at = AppTest.from_file(str(APP_PATH)).run()
+
+    # Switch to multi-select mode -> empty selection shows warning and disables chat_input
+    at.selectbox[0].set_value("Selected documents (multi-select)").run()
+    assert not at.exception
+    assert len(at.multiselect) == 1
+    assert any("No documents are currently selected" in w.value for w in at.warning)
+    assert at.chat_input[0].disabled is True
+    assert service.calls == []
+
+    # Select v1 and legacy -> chat_input enabled -> forwards exact document_ids tuple
+    at.multiselect[0].select("notes.pdf · aaaaaaaa").select("notes.pdf · legacy").run()
+    assert at.chat_input[0].disabled is False
+    at.chat_input[0].set_value("Compare v1 and legacy").run()
+
+    assert not at.exception
+    assert len(service.calls) == 1
+    assert service.calls[0]["document_ids"] == (doc_v1, legacy_id)
+    assert service.calls[0]["document_id"] is None
+    assert service.calls[0]["source"] is None
+    markdown_text = "\n".join(m.value for m in at.markdown)
+    assert "[S1]" in markdown_text
+
+    # Delete v1 via sidebar -> stale label pruned from multiselect, legacy remains selected
+    at.sidebar.button(key=f"kb_delete_{doc_v1}").click().run()
+    at.sidebar.button(key=f"kb_confirm_delete_{doc_v1}").click().run()
+    assert not at.exception
+    assert store.deleted_ids == [doc_v1]
+    assert at.multiselect[0].value == ["notes.pdf · legacy"]
+
+    # Delete legacy too -> multiselect becomes empty and warns instead of searching all docs
+    at.sidebar.button(key=f"kb_delete_{legacy_id}").click().run()
+    at.sidebar.button(key=f"kb_confirm_delete_{legacy_id}").click().run()
+    assert not at.exception
+    assert at.multiselect[0].value == []
+    assert any("No documents are currently selected" in w.value for w in at.warning)
+    assert at.chat_input[0].disabled is True

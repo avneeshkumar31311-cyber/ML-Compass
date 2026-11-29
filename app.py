@@ -34,6 +34,7 @@ from src.ml_compass.vector_store import (
 )
 
 ALL_SOURCES_LABEL = "All indexed documents"
+SELECTED_DOCS_LABEL = "Selected documents (multi-select)"
 DEFAULT_TOP_K = 5
 
 
@@ -99,6 +100,8 @@ def _init_session_state() -> None:
         st.session_state["pending_clear_all"] = False
     if "retrieval_scope" not in st.session_state:
         st.session_state["retrieval_scope"] = ALL_SOURCES_LABEL
+    if "retrieval_selected_labels" not in st.session_state:
+        st.session_state["retrieval_selected_labels"] = []
 
 
 def _serialize_grounded_answer(
@@ -532,7 +535,20 @@ def main() -> None:
 
     labeled_docs = _build_document_labels(indexed_docs)
     doc_by_label = dict(labeled_docs)
-    scope_options = [ALL_SOURCES_LABEL, *[label for label, _ in labeled_docs]]
+    doc_labels = [label for label, _ in labeled_docs]
+    valid_labels = set(doc_labels)
+
+    # Prune deleted/stale document labels from multi-select state
+    current_multi = st.session_state.get("retrieval_selected_labels", [])
+    pruned_multi = [lbl for lbl in current_multi if lbl in valid_labels]
+    if pruned_multi != current_multi:
+        st.session_state["retrieval_selected_labels"] = pruned_multi
+
+    scope_options = (
+        [ALL_SOURCES_LABEL, SELECTED_DOCS_LABEL, *doc_labels]
+        if doc_labels
+        else [ALL_SOURCES_LABEL]
+    )
     if st.session_state.get("retrieval_scope") not in scope_options:
         st.session_state["retrieval_scope"] = ALL_SOURCES_LABEL
 
@@ -553,6 +569,19 @@ def main() -> None:
             st.session_state["chat_messages"] = []
             st.rerun()
 
+    selected_multi_labels: list[str] = []
+    if selected_scope == SELECTED_DOCS_LABEL and total_chunks > 0:
+        selected_multi_labels = st.multiselect(
+            "Select documents for retrieval",
+            options=doc_labels,
+            key="retrieval_selected_labels",
+            placeholder="Choose one or more indexed documents...",
+        )
+
+    is_empty_multi_selection = (
+        selected_scope == SELECTED_DOCS_LABEL and len(selected_multi_labels) == 0
+    )
+
     st.caption(
         "Each question is answered independently using dense retrieval over the "
         "selected scope (multi-turn conversation memory is not enabled)."
@@ -562,6 +591,11 @@ def main() -> None:
         st.info(
             "No documents are currently indexed in the knowledge base. "
             "Upload one or more PDF files in the sidebar and click **Index Uploaded PDFs**."
+        )
+    elif is_empty_multi_selection:
+        st.warning(
+            "No documents are currently selected. Select at least one document above "
+            "or switch Retrieval Scope to **All indexed documents**."
         )
     elif not st.session_state["chat_messages"]:
         st.info(
@@ -578,7 +612,7 @@ def main() -> None:
 
     question = st.chat_input(
         "Ask a question about your indexed ML documents...",
-        disabled=(total_chunks == 0),
+        disabled=(total_chunks == 0 or is_empty_multi_selection),
     )
 
     if question:
@@ -587,17 +621,41 @@ def main() -> None:
             st.warning("Please enter a non-empty question.")
             return
 
-        selected_doc = (
-            None if selected_scope == ALL_SOURCES_LABEL else doc_by_label.get(selected_scope)
-        )
-        source_filter = (
-            selected_doc.source
-            if selected_doc is not None and selected_doc.document_id is None
-            else None
-        )
-        document_id_filter = (
-            selected_doc.document_id if selected_doc is not None else None
-        )
+        if selected_scope == SELECTED_DOCS_LABEL and not selected_multi_labels:
+            st.warning(
+                "No documents are currently selected. Select at least one document "
+                "before asking a question."
+            )
+            return
+
+        source_filter: str | None = None
+        document_id_filter: str | None = None
+        document_ids_filter: tuple[str, ...] | None = None
+        scope_display_label = selected_scope
+
+        if selected_scope == SELECTED_DOCS_LABEL:
+            selected_docs = [doc_by_label[lbl] for lbl in selected_multi_labels]
+            if len(selected_docs) == 1 and selected_docs[0].document_id is None:
+                source_filter = selected_docs[0].source
+            else:
+                document_ids_filter = tuple(
+                    doc.document_id for doc in selected_docs if doc.document_id
+                )
+                if not document_ids_filter:
+                    st.warning("Selected documents lack valid document IDs.")
+                    return
+            scope_display_label = (
+                selected_multi_labels[0]
+                if len(selected_multi_labels) == 1
+                else f"{len(selected_multi_labels)} docs: {', '.join(selected_multi_labels)}"
+            )
+        elif selected_scope != ALL_SOURCES_LABEL:
+            selected_doc = doc_by_label.get(selected_scope)
+            if selected_doc is not None:
+                if selected_doc.document_id is None:
+                    source_filter = selected_doc.source
+                else:
+                    document_id_filter = selected_doc.document_id
 
         st.session_state["chat_messages"].append(
             {"role": "user", "content": cleaned_question}
@@ -614,13 +672,14 @@ def main() -> None:
                         top_k=DEFAULT_TOP_K,
                         source=source_filter,
                         document_id=document_id_filter,
+                        document_ids=document_ids_filter,
                     )
                 except Exception as exc:
                     st.error(_format_rag_error(exc))
                 else:
                     serialized = _serialize_grounded_answer(
                         result,
-                        source_label=selected_scope,
+                        source_label=scope_display_label,
                     )
                     st.session_state["chat_messages"].append(serialized)
                     _render_assistant_message(serialized)

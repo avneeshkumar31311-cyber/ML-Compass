@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from src.ml_compass.embeddings.sentence_transformer import SentenceTransformerEmbedder
 from src.ml_compass.retrieval.exceptions import InvalidRetrievalRequestError
 from src.ml_compass.retrieval.models import RetrievedChunk
@@ -37,14 +39,16 @@ class DenseRetriever:
         top_k: int = 5,
         source: str | None = None,
         document_id: str | None = None,
+        document_ids: Sequence[str] | None = None,
     ) -> tuple[RetrievedChunk, ...]:
         """Embed a query and retrieve the top-k matching chunks from ChromaDB.
 
         Args:
-            query:       Non-empty natural-language search query.
-            top_k:       Positive integer maximum number of results to return.
-            source:      Optional exact source filename to filter results by.
-            document_id: Optional exact document ID to filter results by.
+            query:        Non-empty natural-language search query.
+            top_k:        Positive integer maximum number of results to return.
+            source:       Optional exact source filename to filter results by.
+            document_id:  Optional exact document ID to filter results by.
+            document_ids: Optional non-empty sequence of document IDs to filter by.
 
         Returns:
             Immutable tuple of ``RetrievedChunk`` objects ordered as returned
@@ -52,7 +56,7 @@ class DenseRetriever:
 
         Raises:
             InvalidRetrievalRequestError: If ``query``, ``top_k``, ``source``,
-                or ``document_id`` fails validation.
+                ``document_id``, or ``document_ids`` fails validation.
         """
         if not isinstance(query, str) or not query.strip():
             raise InvalidRetrievalRequestError(
@@ -76,13 +80,50 @@ class DenseRetriever:
                 "document_id must be a non-empty, non-whitespace string when provided."
             )
 
+        if document_id is not None and document_ids is not None:
+            raise InvalidRetrievalRequestError(
+                "Cannot specify both document_id and document_ids."
+            )
+
+        normalized_doc_ids: list[str] | None = None
+        if document_ids is not None:
+            if isinstance(document_ids, (str, bytes)) or not isinstance(
+                document_ids, Sequence
+            ):
+                raise InvalidRetrievalRequestError(
+                    "document_ids must be a sequence of non-empty document ID strings."
+                )
+            if len(document_ids) == 0:
+                raise InvalidRetrievalRequestError(
+                    "document_ids must contain at least one document ID when provided."
+                )
+            seen: list[str] = []
+            for item in document_ids:
+                if not isinstance(item, str) or not item.strip():
+                    raise InvalidRetrievalRequestError(
+                        "Each entry in document_ids must be a non-empty, non-whitespace string."
+                    )
+                cleaned = item.strip()
+                if cleaned not in seen:
+                    seen.append(cleaned)
+            normalized_doc_ids = seen
+
         query_vector = self._embedder.embed_query(query)
-        if document_id is not None and source is not None:
-            where: dict[str, object] | None = {
-                "$and": [{"source": source}, {"document_id": document_id}]
-            }
+        doc_clause: dict[str, object] | None = None
+        if normalized_doc_ids is not None:
+            if len(normalized_doc_ids) == 1:
+                doc_clause = {"document_id": normalized_doc_ids[0]}
+            else:
+                doc_clause = {"document_id": {"$in": normalized_doc_ids}}
         elif document_id is not None:
-            where = {"document_id": document_id}
+            doc_clause = {"document_id": document_id.strip()}
+
+        if doc_clause is not None and source is not None:
+            where: dict[str, object] | None = {
+                "$and": [{"source": source}, doc_clause]
+            }
+        elif doc_clause is not None:
+            where = doc_clause
         elif source is not None:
             where = {"source": source}
         else:

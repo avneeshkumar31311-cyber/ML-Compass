@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from src.ml_compass.generation.exceptions import InvalidGenerationRequestError
 from src.ml_compass.generation.gemini_generator import GeminiAnswerGenerator
 from src.ml_compass.generation.models import GroundedAnswer
@@ -37,6 +39,7 @@ class GroundedRAGService:
         top_k: int = 5,
         source: str | None = None,
         document_id: str | None = None,
+        document_ids: Sequence[str] | None = None,
     ) -> GroundedAnswer:
         """Retrieve relevant chunks and generate a grounded, cited answer.
 
@@ -52,7 +55,14 @@ class GroundedRAGService:
                 f"top_k must be a positive integer, got {top_k!r}."
             )
 
-        if document_id is not None:
+        if document_ids is not None:
+            retrieved_chunks = self._retriever.retrieve(
+                question,
+                top_k=top_k,
+                source=source,
+                document_ids=document_ids,
+            )
+        elif document_id is not None:
             retrieved_chunks = self._retriever.retrieve(
                 question,
                 top_k=top_k,

@@ -245,3 +245,87 @@ def test_grounded_rag_service_propagates_api_failure_without_exposing_key(
         assert secret not in str(exc_info.value)
     finally:
         store.close()
+
+
+def test_dense_retriever_multi_document_ids_filtering_and_exclusion(
+    tmp_path: Path,
+) -> None:
+    """document_ids filters across multiple selected IDs (including legacy) and excludes others."""
+    store, legacy_id, doc_v1, doc_v2 = _seed_store(tmp_path)
+    try:
+        embedder = SentenceTransformerEmbedder(model=_FakeModel())
+        retriever = DenseRetriever(embedder=embedder, vector_store=store)
+
+        # Select v1 + legacy -> excludes v2 (same filename) and paper.pdf
+        selected = retriever.retrieve(
+            "notes", top_k=10, document_ids=[doc_v1, legacy_id, doc_v1]
+        )
+        assert len(selected) == 2
+        assert {r.chunk.document_id for r in selected} == {doc_v1, legacy_id}
+        assert all(r.chunk.source == "notes.pdf" for r in selected)
+
+        # Single-item document_ids works identically to document_id
+        single_via_list = retriever.retrieve("notes", top_k=10, document_ids=[doc_v2])
+        assert len(single_via_list) == 1
+        assert single_via_list[0].chunk.document_id == doc_v2
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize(
+    "bad_doc_ids",
+    [
+        [],
+        (),
+        "not-a-list",
+        [""],
+        ["   "],
+        [123],
+    ],
+)
+def test_dense_retriever_rejects_empty_or_invalid_document_ids(
+    tmp_path: Path, bad_doc_ids: object
+) -> None:
+    """Empty or invalid document_ids never silently fall back to searching all docs."""
+    store, _, doc_v1, _ = _seed_store(tmp_path)
+    try:
+        retriever = DenseRetriever(
+            embedder=SentenceTransformerEmbedder(model=_FakeModel()),
+            vector_store=store,
+        )
+        with pytest.raises(InvalidRetrievalRequestError):
+            retriever.retrieve("notes", document_ids=bad_doc_ids)  # type: ignore[arg-type]
+
+        with pytest.raises(InvalidRetrievalRequestError):
+            retriever.retrieve("notes", document_id=doc_v1, document_ids=[doc_v1])
+    finally:
+        store.close()
+
+
+def test_grounded_rag_service_forwards_document_ids_and_preserves_citations(
+    tmp_path: Path,
+) -> None:
+    """GroundedRAGService forwards document_ids and preserves citations across selected docs."""
+    store, legacy_id, doc_v1, _ = _seed_store(tmp_path)
+    try:
+        retriever = DenseRetriever(
+            embedder=SentenceTransformerEmbedder(model=_FakeModel()),
+            vector_store=store,
+        )
+        fake_client = _FakeGeminiClient(
+            response_text="Combined answer [S1] and [S2]."
+        )
+        generator = GeminiAnswerGenerator(client=fake_client, load_env=False)
+        service = GroundedRAGService(retriever=retriever, generator=generator)
+
+        ans = service.answer_question(
+            "Compare notes versions?",
+            top_k=5,
+            document_ids=(doc_v1, legacy_id),
+        )
+        assert ans.is_abstention is False
+        assert len(ans.citations) == 2
+        assert {c.source for c in ans.citations} == {"notes.pdf"}
+        assert {c.page_number for c in ans.citations} == {1, 2}
+    finally:
+        store.close()
