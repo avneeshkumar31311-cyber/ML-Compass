@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -18,14 +19,26 @@ from src.ml_compass.vector_store.exceptions import (
     InvalidVectorError,
     VectorStoreError,
 )
-from src.ml_compass.vector_store.models import VectorSearchResult
+from src.ml_compass.vector_store.models import (
+    IndexedDocumentInfo,
+    VectorSearchResult,
+)
 
 DEFAULT_PERSIST_DIRECTORY = "storage/chroma"
 DEFAULT_COLLECTION_NAME = "ml_compass_chunks"
+LEGACY_DOCUMENT_ID_PREFIX = "legacy:"
+
+
+def _build_legacy_document_id(source: str) -> str:
+    """Generate a deterministic reserved document ID for legacy source records."""
+    digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    return f"{LEGACY_DOCUMENT_ID_PREFIX}{digest}"
 
 
 def _build_chunk_id(chunk: TextChunk) -> str:
     """Generate a deterministic unique ID from chunk provenance."""
+    if chunk.document_id:
+        return f"{chunk.document_id}::p{chunk.page_number}::c{chunk.chunk_index}"
     return f"{chunk.source}::p{chunk.page_number}::c{chunk.chunk_index}"
 
 
@@ -71,6 +84,7 @@ class ChromaVectorStore:
         self._client = client
         self._collection: Any | None = None
         self._closed = False
+        self._legacy_migrated = False
 
         self._initialize_collection()
 
@@ -196,14 +210,16 @@ class ChromaVectorStore:
 
         ids = [_build_chunk_id(chunk) for chunk in chunks]
         documents = [chunk.text for chunk in chunks]
-        metadatas = [
-            {
+        metadatas = []
+        for chunk in chunks:
+            meta: dict[str, Any] = {
                 "source": chunk.source,
                 "page_number": chunk.page_number,
                 "chunk_index": chunk.chunk_index,
             }
-            for chunk in chunks
-        ]
+            if chunk.document_id is not None:
+                meta["document_id"] = chunk.document_id
+            metadatas.append(meta)
 
         try:
             collection.upsert(
@@ -216,6 +232,9 @@ class ChromaVectorStore:
             raise VectorStoreError(
                 f"Failed to upsert {len(chunks)} chunks into '{self._collection_name}'."
             ) from exc
+
+        if any(chunk.document_id is None for chunk in chunks):
+            self._legacy_migrated = False
 
         return len(chunks)
 
@@ -280,11 +299,18 @@ class ChromaVectorStore:
             ids_list, docs_list, metas_list, dists_list
         ):
             meta_dict = meta or {}
+            raw_doc_id = meta_dict.get("document_id")
+            document_id = (
+                str(raw_doc_id)
+                if isinstance(raw_doc_id, str) and raw_doc_id.strip()
+                else None
+            )
             chunk = TextChunk(
                 text=doc,
                 source=str(meta_dict["source"]),
                 page_number=int(meta_dict["page_number"]),
                 chunk_index=int(meta_dict["chunk_index"]),
+                document_id=document_id,
             )
             results.append(
                 VectorSearchResult(
@@ -304,6 +330,153 @@ class ChromaVectorStore:
         except Exception as exc:
             raise VectorStoreError(
                 f"Failed to count records in '{self._collection_name}'."
+            ) from exc
+
+    def get_source_chunk_counts(self) -> dict[str, int]:
+        """Return a sorted mapping of indexed source filenames to chunk counts."""
+        collection = self._ensure_open()
+        try:
+            raw = collection.get(include=["metadatas"])
+        except Exception as exc:
+            raise VectorStoreError(
+                f"Failed to list indexed sources in '{self._collection_name}'."
+            ) from exc
+
+        counts: dict[str, int] = {}
+        for meta in raw.get("metadatas") or []:
+            if not isinstance(meta, dict):
+                continue
+            source = meta.get("source")
+            if isinstance(source, str) and source.strip():
+                counts[source] = counts.get(source, 0) + 1
+
+        return dict(sorted(counts.items()))
+
+    def migrate_legacy_documents(self) -> int:
+        """Idempotently assign reserved legacy document_id metadata to unmigrated chunks.
+
+        Preserves existing chunk IDs, documents, embeddings, page numbers, chunk
+        indices, and original source filenames without deleting or re-embedding.
+        """
+        collection = self._ensure_open()
+        try:
+            raw = collection.get(include=["metadatas"])
+        except Exception as exc:
+            raise VectorStoreError(
+                f"Failed to inspect records for legacy migration in '{self._collection_name}'."
+            ) from exc
+
+        ids_to_update: list[str] = []
+        metadatas_to_update: list[dict[str, Any]] = []
+
+        for record_id, meta in zip(raw.get("ids") or [], raw.get("metadatas") or []):
+            if not isinstance(meta, dict):
+                continue
+            source = meta.get("source")
+            if not isinstance(source, str) or not source.strip():
+                continue
+
+            raw_doc_id = meta.get("document_id")
+            has_doc_id = isinstance(raw_doc_id, str) and bool(raw_doc_id.strip())
+            if has_doc_id:
+                continue
+
+            updated_meta = dict(meta)
+            updated_meta["document_id"] = _build_legacy_document_id(source)
+            updated_meta["is_legacy"] = True
+            ids_to_update.append(str(record_id))
+            metadatas_to_update.append(updated_meta)
+
+        if not ids_to_update:
+            self._legacy_migrated = True
+            return 0
+
+        try:
+            collection.update(
+                ids=ids_to_update,
+                metadatas=metadatas_to_update,
+            )
+        except Exception as exc:
+            raise VectorStoreError(
+                f"Failed to migrate legacy metadata in '{self._collection_name}'."
+            ) from exc
+
+        self._legacy_migrated = True
+        return len(ids_to_update)
+
+    def list_indexed_documents(self) -> tuple[IndexedDocumentInfo, ...]:
+        """Return per-document summaries distinguishing same-name versions and legacy records."""
+        if not self._legacy_migrated:
+            self.migrate_legacy_documents()
+        collection = self._ensure_open()
+        try:
+            raw = collection.get(include=["metadatas"])
+        except Exception as exc:
+            raise VectorStoreError(
+                f"Failed to list indexed documents in '{self._collection_name}'."
+            ) from exc
+
+        grouped: dict[tuple[str, str | None, bool], int] = {}
+        for meta in raw.get("metadatas") or []:
+            if not isinstance(meta, dict):
+                continue
+            source = meta.get("source")
+            if not isinstance(source, str) or not source.strip():
+                continue
+            raw_doc_id = meta.get("document_id")
+            document_id = (
+                raw_doc_id.strip()
+                if isinstance(raw_doc_id, str) and raw_doc_id.strip()
+                else None
+            )
+            is_legacy = bool(meta.get("is_legacy", False)) or (
+                document_id is None
+                or document_id.startswith(LEGACY_DOCUMENT_ID_PREFIX)
+            )
+            key = (source, document_id, is_legacy)
+            grouped[key] = grouped.get(key, 0) + 1
+
+        summaries = [
+            IndexedDocumentInfo(
+                source=source,
+                document_id=document_id,
+                chunk_count=chunk_count,
+                is_legacy=is_legacy,
+            )
+            for (source, document_id, is_legacy), chunk_count in sorted(
+                grouped.items(),
+                key=lambda item: (item[0][0], item[0][1] or ""),
+            )
+        ]
+        return tuple(summaries)
+
+    def has_document(self, document_id: str) -> bool:
+        """Return True if at least one chunk with the given document_id exists."""
+        collection = self._ensure_open()
+        if not isinstance(document_id, str) or not document_id.strip():
+            raise VectorStoreError("document_id must be a non-empty string.")
+        try:
+            raw = collection.get(
+                where={"document_id": document_id},
+                limit=1,
+                include=[],
+            )
+        except Exception as exc:
+            raise VectorStoreError(
+                f"Failed to check existence of document_id '{document_id}'."
+            ) from exc
+        return bool(raw.get("ids"))
+
+    def delete_by_document_id(self, document_id: str) -> None:
+        """Delete all stored chunks matching the exact document_id."""
+        collection = self._ensure_open()
+        if not isinstance(document_id, str) or not document_id.strip():
+            raise VectorStoreError("document_id must be a non-empty string.")
+        try:
+            collection.delete(where={"document_id": document_id})
+        except Exception as exc:
+            raise VectorStoreError(
+                f"Failed to delete records for document_id '{document_id}'."
             ) from exc
 
     def delete_by_source(self, source: str) -> None:

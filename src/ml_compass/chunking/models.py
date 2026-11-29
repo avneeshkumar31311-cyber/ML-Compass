@@ -26,6 +26,7 @@ class TextChunk:
     source: str
     page_number: int
     chunk_index: int
+    document_id: str | None = None
 
     def __post_init__(self) -> None:
         """Enforce chunk metadata invariants."""
@@ -37,3 +38,9 @@ class TextChunk:
             raise ValueError("TextChunk.page_number must be one-indexed (>= 1).")
         if self.chunk_index < 1:
             raise ValueError("TextChunk.chunk_index must be one-indexed (>= 1).")
+        if self.document_id is not None and (
+            not isinstance(self.document_id, str) or not self.document_id.strip()
+        ):
+            raise ValueError(
+                "TextChunk.document_id must be a non-empty string when provided."
+            )

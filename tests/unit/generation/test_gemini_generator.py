@@ -276,3 +276,14 @@ def test_get_client_passes_http_options_and_sanitizes_init_errors(
     with pytest.raises(LLMGenerationError, match="Failed to initialize Gemini API client") as exc_info:
         failing_gen._get_client()
     assert "super-secret-key" not in str(exc_info.value)
+
+
+def test_build_config_sets_minimal_thinking_and_deterministic_temperature() -> None:
+    """_build_config disables excessive default thinking while preserving grounding settings."""
+    from google.genai import types
+
+    config = GeminiAnswerGenerator._build_config()
+    assert config.temperature == 0.0
+    assert config.system_instruction is not None
+    assert config.thinking_config is not None
+    assert config.thinking_config.thinking_level == types.ThinkingLevel.MINIMAL

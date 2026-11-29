@@ -188,6 +188,7 @@ def chunk_pages(
     *,
     chunk_size: int = 1500,
     chunk_overlap: int = 200,
+    document_id: str | None = None,
 ) -> tuple[TextChunk, ...]:
     """Preprocess and chunk an iterable of ``ExtractedPage`` objects.
 
@@ -261,6 +262,7 @@ def chunk_pages(
                     source=page.source,
                     page_number=page.page_number,
                     chunk_index=1,
+                    document_id=document_id,
                 )
             )
             continue
@@ -275,6 +277,7 @@ def chunk_pages(
                     source=page.source,
                     page_number=page.page_number,
                     chunk_index=chunk_index,
+                    document_id=document_id,
                 )
             )
 

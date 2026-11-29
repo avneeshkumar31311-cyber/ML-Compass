@@ -116,12 +116,19 @@ class SentenceTransformerEmbedder:
             self._model = SentenceTransformer(
                 self._model_name,
                 device=self._device,
+                local_files_only=True,
             )
-        except Exception as exc:
-            raise ModelLoadError(
-                f"Failed to load SentenceTransformer model '{self._model_name}' "
-                f"on device '{self._device}'."
-            ) from exc
+        except Exception:
+            try:
+                self._model = SentenceTransformer(
+                    self._model_name,
+                    device=self._device,
+                )
+            except Exception as exc:
+                raise ModelLoadError(
+                    f"Failed to load SentenceTransformer model '{self._model_name}' "
+                    f"on device '{self._device}'."
+                ) from exc
 
         return self._model
 

@@ -36,21 +36,23 @@ class DenseRetriever:
         *,
         top_k: int = 5,
         source: str | None = None,
+        document_id: str | None = None,
     ) -> tuple[RetrievedChunk, ...]:
         """Embed a query and retrieve the top-k matching chunks from ChromaDB.
 
         Args:
-            query:  Non-empty natural-language search query.
-            top_k:  Positive integer maximum number of results to return.
-            source: Optional exact source filename to filter results by.
+            query:       Non-empty natural-language search query.
+            top_k:       Positive integer maximum number of results to return.
+            source:      Optional exact source filename to filter results by.
+            document_id: Optional exact document ID to filter results by.
 
         Returns:
             Immutable tuple of ``RetrievedChunk`` objects ordered as returned
             by ChromaDB, or ``()`` when no matches exist.
 
         Raises:
-            InvalidRetrievalRequestError: If ``query``, ``top_k``, or ``source``
-                fails validation.
+            InvalidRetrievalRequestError: If ``query``, ``top_k``, ``source``,
+                or ``document_id`` fails validation.
         """
         if not isinstance(query, str) or not query.strip():
             raise InvalidRetrievalRequestError(
@@ -67,8 +69,24 @@ class DenseRetriever:
                 "source must be a non-empty, non-whitespace string when provided."
             )
 
+        if document_id is not None and (
+            not isinstance(document_id, str) or not document_id.strip()
+        ):
+            raise InvalidRetrievalRequestError(
+                "document_id must be a non-empty, non-whitespace string when provided."
+            )
+
         query_vector = self._embedder.embed_query(query)
-        where = {"source": source} if source is not None else None
+        if document_id is not None and source is not None:
+            where: dict[str, object] | None = {
+                "$and": [{"source": source}, {"document_id": document_id}]
+            }
+        elif document_id is not None:
+            where = {"document_id": document_id}
+        elif source is not None:
+            where = {"source": source}
+        else:
+            where = None
         search_results = self._vector_store.search(
             query_vector,
             top_k=top_k,

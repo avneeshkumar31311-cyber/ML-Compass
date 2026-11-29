@@ -311,3 +311,29 @@ Chronological record of Antigravity development, testing, verification, and docu
 - **Purpose:** Synchronize `README.md`, `docs/*.md`, and `docs/prompts/` following completion of Phase 3.3.1 and Phase 3.3.2, marking Phase 3 complete and Phase 4 (Streamlit UI) next.
 - **Actual Implementation Outcome:** Completed (2026-11-29).
 - **Related Test Report:** [TEST_LOG.md — Milestone 3.3](TEST_LOG.md#milestone-33--gemini-grounded-qa--end-to-end-backend-integration).
+
+---
+
+### Milestone 4.1 (Dev, Identity & Legacy Migration) — Streamlit Upload & Grounded Q&A Interface
+
+- **Prompt ID:** `DEV-031` — Archived: [025-phase-4-1-streamlit-ui-and-identity.md](prompts/025-phase-4-1-streamlit-ui-and-identity.md)
+- **Purpose:** Implement `app.py` and `src/ml_compass/app_services.py` for multi-PDF upload, persistent KB status, and grounded Q&A chat; add SHA-256 `document_id` identity, duplicate skip, partial-upsert rollback (`delete_by_document_id`), `document_id` retrieval filtering, and idempotent in-place `migrate_legacy_documents()` (`legacy:<sha256(source)>`).
+- **Actual Implementation Outcome:** Completed (2026-11-29).
+
+---
+
+### Milestone 4.2 (QA & Latency Optimization) — Comprehensive Phase 4 QA & Performance Tuning
+
+- **Prompt ID:** `QA-032` / `OPT-033` — Archived: [026-phase-4-2-qa-and-latency-optimization.md](prompts/026-phase-4-2-qa-and-latency-optimization.md)
+- **Purpose:** Add `app_services`, real ChromaDB identity/migration, `document_id` filtering, and Streamlit `AppTest` tests (`364` total); fix `GroundedRAGService` backward compatibility; profile and optimize `24–31s` latency via `ThinkingLevel.MINIMAL`, `local_files_only=True`, and `_legacy_migrated` guard.
+- **Actual Implementation Outcome:** Completed (`364/364` tests passing, `pip check` clean; local Q&A latency reduced to `~5–6s`, `2–3s` for 25/50-page indexing, `4–5s` cross-page answers).
+- **Related Test Report:** [TEST_LOG.md — Milestone 4.2](TEST_LOG.md#milestone-42--streamlit-ui-document-identity-chromadb-integration--latency-optimization).
+
+---
+
+### Phase 4 Final Documentation Synchronization
+
+- **Prompt ID:** `DOC-034` — Archived: [027-phase-4-documentation-sync.md](prompts/027-phase-4-documentation-sync.md)
+- **Purpose:** Audit and synchronize `README.md`, `docs/*.md`, and `docs/prompts/` with the implemented Phase 4 architecture, latency optimizations, `364` automated tests, manual verification observations, limitations, and Phase 5 roadmap.
+- **Actual Implementation Outcome:** Completed (2026-11-29).
+- **Related Test Report:** [TEST_LOG.md — Milestone 4.2](TEST_LOG.md#milestone-42--streamlit-ui-document-identity-chromadb-integration--latency-optimization).

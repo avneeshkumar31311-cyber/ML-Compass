@@ -6,11 +6,15 @@ from src.ml_compass.vector_store.exceptions import (
     InvalidVectorError,
     VectorStoreError,
 )
-from src.ml_compass.vector_store.models import VectorSearchResult
+from src.ml_compass.vector_store.models import (
+    IndexedDocumentInfo,
+    VectorSearchResult,
+)
 
 __all__ = [
     "ChromaVectorStore",
     "CollectionCompatibilityError",
+    "IndexedDocumentInfo",
     "InvalidVectorError",
     "VectorSearchResult",
     "VectorStoreError",

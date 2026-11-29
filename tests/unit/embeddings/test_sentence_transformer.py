@@ -331,3 +331,54 @@ def test_embeddings_public_exports_and_exception_hierarchy() -> None:
     assert issubclass(ModelLoadError, EmbeddingError)
     assert issubclass(InputTooLongError, EmbeddingError)
     assert issubclass(InvalidEmbeddingError, EmbeddingError)
+
+
+def test_embedder_prefers_local_files_only_before_network_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """_get_model tries local_files_only=True first and falls back if unavailable."""
+    calls: list[dict[str, Any]] = []
+    fake_model = _FakeSentenceTransformer()
+
+    def _local_succeeds(
+        model_name: str, device: str = "cpu", **kwargs: Any
+    ) -> _FakeSentenceTransformer:
+        calls.append({"model_name": model_name, "device": device, **kwargs})
+        return fake_model
+
+    monkeypatch.setitem(
+        sys.modules,
+        "sentence_transformers",
+        SimpleNamespace(SentenceTransformer=_local_succeeds),
+    )
+    embedder = SentenceTransformerEmbedder()
+    embedder.embed_query("test")
+    assert calls == [
+        {
+            "model_name": DEFAULT_MODEL_NAME,
+            "device": "cpu",
+            "local_files_only": True,
+        }
+    ]
+
+    # When local_files_only=True fails, falls back to network/default constructor
+    fallback_calls: list[dict[str, Any]] = []
+
+    def _local_fails_then_fallback(
+        model_name: str, device: str = "cpu", **kwargs: Any
+    ) -> _FakeSentenceTransformer:
+        fallback_calls.append({"model_name": model_name, "device": device, **kwargs})
+        if kwargs.get("local_files_only"):
+            raise OSError("not in local cache")
+        return fake_model
+
+    monkeypatch.setitem(
+        sys.modules,
+        "sentence_transformers",
+        SimpleNamespace(SentenceTransformer=_local_fails_then_fallback),
+    )
+    embedder_fb = SentenceTransformerEmbedder()
+    embedder_fb.embed_query("test")
+    assert len(fallback_calls) == 2
+    assert fallback_calls[0].get("local_files_only") is True
+    assert "local_files_only" not in fallback_calls[1]

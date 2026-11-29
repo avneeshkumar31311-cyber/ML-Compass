@@ -472,3 +472,23 @@ Comprehensive interview preparation guide grounded in the actual **ML Compass** 
 ### Advanced Follow-up
 - **Q: Why did QA wrap `run_rag_smoke_test()` in an outer `try/finally`, and why do we run both mocked integration tests and a manual live API smoke test?**
   - **Answer:** An outer `try/finally` guarantees `generator.close()` and `store.close()` run even if PDF extraction, embedding, or ChromaDB setup fails mid-way, without masking the original exception. Mocked integration tests (`tests/integration/`, `tests/unit/generation/`) run fast and deterministically in CI without network or secrets, whereas the manual live smoke script (`python -m scripts.run_rag_integration_smoke`) verifies real `.env` configuration and actual `gemini-3.8-flash` API behavior.
+
+---
+
+## 23. Phase 4 — Streamlit UI, Document Identity, Legacy Migration & Latency Optimization Q&A
+
+### Basic
+- **Q: How does ML Compass identify uploaded PDFs and prevent duplicate chunks on re-upload?**
+  - **Answer:** `compute_document_id()` computes a SHA-256 hash over the sanitized filename and PDF bytes. Before extracting or embedding, `index_pdf_bytes()` calls `vector_store.has_document(document_id)` and skips redundant indexing if that exact `(filename, bytes)` pair is already present.
+- **Q: How does the UI keep Knowledge Base status persistent across browser refreshes?**
+  - **Answer:** `app.py` reads `list_indexed_documents()` and `count()` directly from the persistent `ChromaVectorStore` (`storage/chroma/`), rather than relying on `st.session_state`. **Clear Chat** clears only `st.session_state["chat_messages"]`.
+
+### Intermediate
+- **Q: How are same-filename documents with different contents and legacy records without `document_id` handled?**
+  - **Answer:** Same-filename uploads with different bytes produce distinct SHA-256 `document_id`s and coexist cleanly (`notes.pdf · a1b2c3d4`). Legacy chunks without `document_id` are migrated idempotently in-place via `collection.update(ids=..., metadatas=...)` to `legacy:<sha256(source)>` with `is_legacy=True`, preserving chunk IDs, text, and embeddings while allowing independent `document_id` filtering.
+- **Q: Why did Q&A requests initially take `24–31s` on `gemini-3.6-flash`, and how was it diagnosed and reduced to `~5–6s`?**
+  - **Answer:** Instrumenting every stage with `time.perf_counter()` showed retrieval and prompt assembly took `~5ms`, whereas `gemini-3.6-flash` generated `701` default `thoughts` tokens (`22–30s`) and cold offline `SentenceTransformer` loads spent `73.25s` in HuggingFace Hub retries. Adding `ThinkingConfig(thinking_level=ThinkingLevel.MINIMAL)`, local-first `local_files_only=True` loading, and `_legacy_migrated` scan skipping cut local Q&A latency to `~5–6s`.
+
+### Advanced Follow-up
+- **Q: What did manual 50-page testing reveal about dense retrieval precision, and how would you address it in Phase 5?**
+  - **Answer:** On a 50-page PDF, the answer combined Pages `4`–`5` and cited Page `38` for preprocessing even though Page `6` had a more direct explanation. Next-phase improvements include hybrid lexical + dense retrieval, cross-encoder reranking, and real-document evaluation benchmarks.

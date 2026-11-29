@@ -159,9 +159,18 @@ class GeminiAnswerGenerator:
         """Build GenerateContentConfig using google.genai.types."""
         from google.genai import types
 
+        thinking_config = None
+        thinking_cls = getattr(types, "ThinkingConfig", None)
+        thinking_level_enum = getattr(types, "ThinkingLevel", None)
+        if thinking_cls is not None and thinking_level_enum is not None:
+            thinking_config = thinking_cls(
+                thinking_level=thinking_level_enum.MINIMAL
+            )
+
         return types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
             temperature=0.0,
+            thinking_config=thinking_config,
         )
 
     @staticmethod

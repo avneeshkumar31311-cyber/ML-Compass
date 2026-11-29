@@ -18,3 +18,13 @@ class VectorSearchResult:
     id: str
     chunk: TextChunk
     distance: float
+
+
+@dataclass(frozen=True, slots=True)
+class IndexedDocumentInfo:
+    """Summary of an indexed document version (or legacy source) in ChromaDB."""
+
+    source: str
+    document_id: str | None
+    chunk_count: int
+    is_legacy: bool = False

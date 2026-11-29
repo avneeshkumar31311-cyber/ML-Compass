@@ -157,3 +157,23 @@ This document tracks key technical and architectural decisions made during the d
   - Dense semantic retrieval only (lexical/hybrid retrieval and reranking remain future enhancements).
   - Exact `source` filtering requires matching the stored filename.
 - **Consequences:** Easy offline unit testing via spy/fake injection, strict numerical safety on retrieval outputs, and clean separation for Phase 3.2 evaluation and Phase 3.3 Gemini Q&A.
+
+---
+
+## ADR-012: SHA-256 Document Identity, Idempotent Legacy Migration, and Targeted Rollback
+
+- **Date:** 2026-11-29
+- **Status:** Accepted (Phase 4.1.1 / 4.1.2)
+- **Decision:** Identify uploaded PDFs with `compute_document_id(sanitized_filename, content)` (`SHA-256` over `filename + \x00 + bytes`), store `document_id` in `TextChunk` and ChromaDB metadata/chunk IDs (`{document_id}::p{page}::c{chunk}`), skip identical re-uploads (`has_document()`), roll back only the new `document_id` on partial upsert failure (`delete_by_document_id()`), and migrate legacy records lacking `document_id` in-place via `collection.update()` with `legacy:<sha256(source)>` and `is_legacy=True`.
+- **Rationale:** Filename-only chunk IDs and `delete_by_source()` overwrite distinct versions sharing a filename and risk deleting existing data on failure; in-place `collection.update()` preserves legacy chunk IDs, text, and embeddings without re-embedding while enabling exact `document_id` filtering.
+- **Consequences:** Identical re-uploads are idempotent, same-name versions coexist cleanly, and legacy records filter independently from modern uploads.
+
+---
+
+## ADR-013: Minimal Gemini Thinking Budget and Local-First Embedding Loading
+
+- **Date:** 2026-11-29
+- **Status:** Accepted (Phase 4 Latency Optimization)
+- **Decision:** Configure `ThinkingConfig(thinking_level=ThinkingLevel.MINIMAL)` in `GeminiAnswerGenerator._build_config()`, attempt `SentenceTransformer(..., local_files_only=True)` before falling back to network loading, and skip repeated `migrate_legacy_documents()` scans via `_legacy_migrated`.
+- **Rationale:** `time.perf_counter()` profiling showed `gemini-3.6-flash` spending `701` internal `thoughts` tokens (`22–30s`) by default for grounded Q&A, and offline cold loads spending `73.25s` in HuggingFace Hub retries.
+- **Consequences:** Preserves grounding, `[S#]` citations, and abstention while reducing local Q&A latency from `~24–31s` to `~5–6s` and cold local model loads to `~0.15s–3.3s` without changing models or `.env`.

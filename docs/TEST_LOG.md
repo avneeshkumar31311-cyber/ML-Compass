@@ -327,3 +327,41 @@ Permanent record of automated and manual verification runs for **ML Compass**.
   - Temporary ChromaDB and Gemini client resources cleaned up; persistent `storage/chroma/` was not modified.
 - **Distinction Note:** Automated unit/integration tests (`28` generation + `6` integration) use fake/mocked Gemini clients and run offline; this manual smoke run verified live Gemini API integration end-to-end.
 - **Final Verification Status:** **Manually Verified**
+
+---
+
+## Milestone 4.2 — Streamlit UI, Document Identity, ChromaDB Integration & Latency Optimization
+
+### Run 4.2-A: Full Phase 4 Regression Suite, Dependency & Formatting Checks *(Verified)*
+
+- **Milestone:** Phase 4 Complete (`12` smoke + `26` ingestion + `95` chunking + `13` embeddings + `13` vector store + `46` retrieval + `90` evaluation + `29` generation + `25` app services + `5` Streamlit AppTest + `10` integration [`6` E2E RAG + `4` ChromaDB identity/migration] = `364` total)
+- **Commands Executed:**
+  - `.venv/bin/python -m pytest -ra` -> `364 passed, 0 failed, 5 warnings` in `2.68s`
+  - `.venv/bin/python -m pip check` -> `No broken requirements found.` (exit code `0`)
+  - `.venv/bin/python -m py_compile` on changed source & test modules -> exit code `0`
+  - `git diff --check` -> exit code `0`
+- **Passed:** 364 | **Failed:** 0 | **Skipped:** 0
+- **Warnings:** 5 existing non-fatal PyMuPDF/SWIG `DeprecationWarning`s (`SwigPyPacked`, `SwigPyObject`, `swigvarlink`).
+- **Final Verification Status:** **Tested / Passed**
+
+---
+
+## Milestone 4 (Manual Verification) — Local Streamlit UI, Multi-Page & Latency Observations
+
+*(Observations recorded from one local test environment running `streamlit run app.py` with `gemini-3.6-flash`; not guaranteed cross-machine benchmarks.)*
+
+- **Manual Functional Checks Passed:**
+  - PDF indexing (`25`-page and `50`-page benchmark PDFs indexed in approximately `2–3s` each).
+  - Duplicate re-upload detection (identical file skipped without duplicate chunks).
+  - Grounded Gemini responses with `[S#]` citations and accurate source/page/chunk provenance.
+  - Insufficient-context abstention rendered distinctly without citations.
+  - Same-filename document isolation via SHA-256 `document_id` selector labels.
+  - **Clear Chat** cleared conversation history without deleting indexed documents.
+  - Zero-page invalid PDF safely rejected with a user-facing error without breaking the session.
+  - Cross-page answer generation on both `25`-page and `50`-page benchmark PDFs (`~4–5s`).
+- **Latency Observations (Local Environment, `gemini-3.6-flash`):**
+  - Pre-optimization Q&A latency: approximately `24–31s` (`24–25s` first request, `30–31s` repeat; `time.perf_counter()` diagnosis identified `701` default Gemini `thoughts` tokens taking `22–30s` and `73.25s` offline HuggingFace Hub retries).
+  - Post-optimization Q&A latency (`ThinkingLevel.MINIMAL`, `local_files_only=True`, `_legacy_migrated` guard): approximately `5–6s` for a normal question and `4–5s` for cross-page benchmark answers.
+- **50-Page Retrieval Observation (Future Improvement):**
+  - On the `50`-page benchmark PDF, the generated answer combined information from Pages `4` and `5` and cited Page `38` for preprocessing, whereas Page `6` contained a more direct explanation. Recorded as a future retrieval-precision improvement item.
+- **Final Verification Status:** **Manually Verified**

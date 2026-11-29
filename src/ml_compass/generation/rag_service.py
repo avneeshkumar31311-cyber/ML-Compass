@@ -36,6 +36,7 @@ class GroundedRAGService:
         *,
         top_k: int = 5,
         source: str | None = None,
+        document_id: str | None = None,
     ) -> GroundedAnswer:
         """Retrieve relevant chunks and generate a grounded, cited answer.
 
@@ -51,11 +52,19 @@ class GroundedRAGService:
                 f"top_k must be a positive integer, got {top_k!r}."
             )
 
-        retrieved_chunks = self._retriever.retrieve(
-            question,
-            top_k=top_k,
-            source=source,
-        )
+        if document_id is not None:
+            retrieved_chunks = self._retriever.retrieve(
+                question,
+                top_k=top_k,
+                source=source,
+                document_id=document_id,
+            )
+        else:
+            retrieved_chunks = self._retriever.retrieve(
+                question,
+                top_k=top_k,
+                source=source,
+            )
         if not retrieved_chunks:
             return GroundedAnswer(
                 question=question.strip(),

@@ -15,12 +15,12 @@ Technical learning materials are scattered across documents and resources. ML Co
 ### Implemented Features (Current State)
 
 - Repository and Python package structure (`app.py`, `src/ml_compass/`, `tests/`, `docs/`, `data/uploads/`, `storage/`)
-- Initial Streamlit application shell with:
-  - Application title and subtitle
-  - Welcome section and project overview
-  - Knowledge-base status display indicating no documents are indexed yet
-  - Overview of planned capabilities
-- Environment variable template (`.env.example`) with `.env` excluded via `.gitignore`
+- **Streamlit PDF Upload & Grounded Q&A UI (`app.py`, `src/ml_compass/app_services.py`)**:
+  - Multi-PDF sidebar uploader (`st.file_uploader`), explicit **Index Uploaded PDFs** action with per-file progress and error isolation, and safe temporary-file handling (`tempfile.TemporaryDirectory`) with filename sanitization
+  - Persistent **Knowledge Base** status displaying indexed document count, total chunks, and per-document chunk counts directly from ChromaDB
+  - Grounded Q&A chat (`st.chat_message`, `st.chat_input`) with **Retrieval Scope** selector (`All indexed documents` or a single disambiguated document version), **Clear Chat** (preserves indexed documents), `[S#]` citation markers, expandable source/page/chunk provenance, and distinct insufficient-context abstention banners
+  - `@st.cache_resource` caching for `SentenceTransformerEmbedder`, `ChromaVectorStore`, `DenseRetriever`, `GeminiAnswerGenerator`, and `GroundedRAGService`, plus safe user-facing error mapping (no `GEMINI_API_KEY` exposure)
+- Environment variable template (`.env.example`) with `.env` excluded via `.gitignore` (local config uses `GEMINI_MODEL=gemini-3.6-flash`; code fallback `DEFAULT_GEMINI_MODEL` is `gemini-3.8-flash`)
 - Structured architecture, decision log, and learning note documentation in `docs/`
 - Initial smoke test suite in `tests/test_smoke.py`
 - **PDF document ingestion module (`src/ml_compass/ingestion/`)**:
@@ -34,30 +34,28 @@ Technical learning materials are scattered across documents and resources. ML Co
 - **Local semantic embeddings module (`src/ml_compass/embeddings/`)**:
   - Lazy-loading `SentenceTransformerEmbedder` using `sentence-transformers/multi-qa-MiniLM-L6-cos-v1` (`384`-dim, normalized `float32` vectors, `512`-token max sequence length, CPU default)
   - Separate document and query encoding (`encode_document` / `encode_query`), sequence-length validation, and model injection for offline unit testing
-- **Persistent vector store module (`src/ml_compass/vector_store/`)**:
+- **Persistent vector store & document identity (`src/ml_compass/vector_store/`)**:
   - `ChromaVectorStore` backed by ChromaDB `PersistentClient` at `storage/chroma` (collection `ml_compass_chunks`, cosine HNSW space, excluded from Git via `.gitignore`)
-  - Stores external embeddings with deterministic chunk IDs (`{source}::p{page_number}::c{chunk_index}`), chunk text, and source/page/chunk metadata; validates model/dimension compatibility on reopen
+  - Deterministic SHA-256 `document_id` (from sanitized filename + PDF bytes) with chunk IDs `{document_id}::p{page_number}::c{chunk_index}`, duplicate-upload skipping (`has_document()`), same-filename distinct-content version coexistence, and partial-upsert rollback (`delete_by_document_id()`)
+  - Idempotent in-place legacy metadata migration (`migrate_legacy_documents()`) assigning `legacy:<sha256(source)>` and `is_legacy=True` without deleting or re-embedding existing records, plus `list_indexed_documents()` discovery
 - **Dense retrieval service (`src/ml_compass/retrieval/`)**:
-  - `DenseRetriever` accepting injected `SentenceTransformerEmbedder` and `ChromaVectorStore` instances (`retrieve(query, *, top_k=5, source=None)`)
-  - Embeds queries once via `embed_query()`, queries ChromaDB with optional exact `source` metadata filtering, and returns immutable, one-indexed `RetrievedChunk` results (`id`, `chunk`, `rank`, `distance`, `similarity_score = 1.0 - distance`) with defensive numerical validation
+  - `DenseRetriever` accepting injected `SentenceTransformerEmbedder` and `ChromaVectorStore` instances (`retrieve(query, *, top_k=5, source=None, document_id=None)`)
+  - Embeds queries once via `embed_query()` (with local-first `local_files_only=True` model loading), queries ChromaDB with optional `document_id` or `source` metadata filtering, and returns immutable, one-indexed `RetrievedChunk` results (`id`, `chunk`, `rank`, `distance`, `similarity_score = 1.0 - distance`) with defensive numerical validation
 - **Retrieval evaluation framework & controlled benchmark (`src/ml_compass/evaluation/`, `data/evaluation/`, `scripts/`)**:
   - Pure IR metrics (`precision_at_k`, `recall_at_k`, `reciprocal_rank_at_k`, `hit_rate_at_k`, `calculate_retrieval_metrics`) and `RetrievalEvaluator`
   - Controlled synthetic benchmark (`data/evaluation/retrieval_benchmark.json`: `28` chunks, `12` queries across `12` ML topics) runnable via `python -m scripts.run_retrieval_benchmark` using a temporary ChromaDB (`storage/chroma/` untouched)
-- **Gemini grounded Q&A & backend RAG orchestration (`src/ml_compass/generation/`, `scripts/run_rag_integration_smoke.py`)**:
-  - `GeminiAnswerGenerator` using `google-genai>=3.6.1,<4.0.0` (default `gemini-3.8-flash`) with bounded SDK HTTP retry options (`3` attempts, exponential backoff + jitter on transient codes) and `close()` lifecycle cleanup
+- **Gemini grounded Q&A & latency optimizations (`src/ml_compass/generation/`, `scripts/run_rag_integration_smoke.py`)**:
+  - `GeminiAnswerGenerator` using `google-genai>=3.6.1,<4.0.0` with `ThinkingConfig(thinking_level=ThinkingLevel.MINIMAL)`, `temperature=0.0`, bounded SDK HTTP retry options (`3` attempts, exponential backoff + jitter on transient codes), and `close()` lifecycle cleanup
   - `GroundedRAGService` orchestrating `DenseRetriever` -> grounded prompt construction -> `GroundedAnswer` with verified `[S1]`, `[S2]` `SourceCitation` mapping, provenance integrity checks, and explicit abstention when context is missing/insufficient
-- **Automated & integration verification**:
-  - Phases 1, 2, and 3 (3.1 Dense Retrieval, 3.2 Retrieval Evaluation, 3.3 Gemini Grounded Q&A & End-to-End Backend Integration) are complete, with **322 passed** tests (`13` smoke, `26` ingestion, `95` chunking, `12` embeddings, `13` vector store, `39` retrieval, `90` evaluation, `28` generation, `6` offline integration)
-  - Manual live end-to-end smoke test (`python -m scripts.run_rag_integration_smoke`) passed (`ml_compass_rag_smoke.pdf` -> `gemini-3.8-flash` -> `[S1]` resolved to page 1, chunk 1; nonexistent `source` filter abstained with 0 citations; `storage/chroma/` untouched)
+- **Automated & manual verification**:
+  - Phases 1–4 are complete, with **364 passed** automated tests (`0` failed, `5` existing non-fatal PyMuPDF/SWIG `DeprecationWarning`s)
+  - Manual UI & multi-page verification passed on a local test environment (`gemini-3.6-flash`): PDF indexing (`2–3s` for 25-page and 50-page benchmarks), duplicate re-upload skip, grounded citations & abstention, same-filename isolation, **Clear Chat**, zero-page PDF rejection, and optimized Q&A latency (`~5–6s` normal, `~4–5s` cross-page, down from `~24–31s` prior to `ThinkingLevel.MINIMAL` and `local_files_only=True`; local observations only, not cross-machine guarantees)
 
-### Planned Features (Not Yet Implemented)
+### Current Limitations & Planned Features
 
-*(Backend RAG modules are complete, but the Streamlit interactive application is not yet wired as a complete RAG UI.)*
-
-- Streamlit PDF upload and chat UI integration (Phase 4 — next milestone)
-- Hybrid retrieval and reranking
-- Multi-turn conversation memory and persistent chat history
-- Interview quiz generation and end-to-end RAG evaluation dashboard
+- **Current Limitations:** Scanned-PDF OCR is unsupported; persistent multi-turn conversational memory, full-document summarization, quiz generation/evaluation, multi-document selection/retrieval, Knowledge Base document deletion UI, and UI redesign are not yet implemented.
+- **Planned Roadmap:** Knowledge Base Management (safe single/multiple/all-document deletion), multi-document retrieval, full-document and chapter-wise summarization, quiz generation and evaluation, study notes, conversational memory, professional UI refinement, API usage/quota protection, and retrieval-precision tuning (motivated by a 50-page test where Pages 4/5 and Page 38 were cited while Page 6 held a more direct explanation).
+- **Deployment Scope:** Cloud deployment is explicitly **out of scope** for the current interview version; ML Compass is demonstrated locally.
 
 ## Technology Stack
 
@@ -85,6 +83,7 @@ ML-Compass/
 │   ├── __init__.py
 │   └── ml_compass/
 │       ├── __init__.py
+│       ├── app_services.py
 │       ├── ingestion/
 │       │   ├── __init__.py
 │       │   ├── exceptions.py
@@ -130,8 +129,11 @@ ML-Compass/
 │   ├── test_smoke.py
 │   ├── integration/
 │   │   ├── __init__.py
-│   │   └── test_rag_pipeline.py
+│   │   ├── test_rag_pipeline.py
+│   │   └── test_vector_store_identity.py
 │   └── unit/
+│       ├── test_app_services.py
+│       ├── test_streamlit_app.py
 │       ├── ingestion/
 │       │   ├── __init__.py
 │       │   ├── test_pdf_loader.py
@@ -150,13 +152,14 @@ ML-Compass/
 │       ├── retrieval/
 │       │   ├── __init__.py
 │       │   ├── test_dense_retriever.py
+│       │   ├── test_document_filtering.py
 │       │   └── test_models.py
-│       └── evaluation/
-│           ├── __init__.py
-│           ├── test_models.py
-│           ├── test_retrieval_benchmark.py
-│           ├── test_retrieval_evaluator.py
-│           └── test_retrieval_metrics.py
+│       ├── evaluation/
+│       │   ├── __init__.py
+│       │   ├── test_models.py
+│       │   ├── test_retrieval_benchmark.py
+│       │   ├── test_retrieval_evaluator.py
+│       │   └── test_retrieval_metrics.py
 │       └── generation/
 │           ├── __init__.py
 │           ├── test_gemini_generator.py
@@ -207,10 +210,18 @@ ML-Compass/
 
    > Never commit `.env` or real API keys. `.env` is ignored by `.gitignore`.
 
-## Launching the Application
+## Launching & Verifying the Application
 
-With `.venv` activated, run:
+With `.venv` activated, run the Streamlit app:
 
 ```bash
 streamlit run app.py
+```
+
+Verification commands:
+
+```bash
+.venv/bin/python -m pytest -ra
+.venv/bin/python -m pip check
+git diff --check
 ```

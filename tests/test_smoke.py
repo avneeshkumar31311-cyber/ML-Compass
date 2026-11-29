@@ -1,29 +1,42 @@
-"""Initial smoke tests for the ML Compass foundation."""
+"""Initial smoke tests for the ML Compass application."""
 
 import importlib
 from pathlib import Path
 
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
+
+import src.ml_compass.embeddings as embeddings_pkg
+import src.ml_compass.vector_store as vector_store_pkg
+from src.ml_compass.vector_store import ChromaVectorStore
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 APP_PATH = PROJECT_ROOT / "app.py"
 
 
-def _run_app() -> AppTest:
-    """Load and execute the Streamlit application using AppTest."""
+class _SmokeEmbedder:
+    """Lightweight stub embedder so smoke tests do not load SentenceTransformers."""
+
+
+def _run_app_isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppTest:
+    """Load and execute app.py using an isolated temporary ChromaDB."""
     assert APP_PATH.is_file(), f"Expected Streamlit entrypoint at {APP_PATH}"
+    st.cache_resource.clear()
+    store = ChromaVectorStore(
+        persist_directory=tmp_path / "smoke_chroma",
+        collection_name="smoke_chunks",
+    )
+    monkeypatch.setattr(embeddings_pkg, "SentenceTransformerEmbedder", _SmokeEmbedder)
+    monkeypatch.setattr(vector_store_pkg, "ChromaVectorStore", lambda *a, **kw: store)
     return AppTest.from_file(str(APP_PATH)).run()
 
 
-def _markdown_text(app_test: AppTest) -> str:
-    """Combine all rendered markdown blocks into a single searchable string."""
-    return "\n".join(block.value for block in app_test.markdown)
-
-
-def test_app_renders_without_unhandled_exceptions() -> None:
+def test_app_renders_without_unhandled_exceptions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Verify app.py executes via AppTest without raising exceptions."""
-    app_test = _run_app()
+    app_test = _run_app_isolated(tmp_path, monkeypatch)
 
     assert not app_test.exception, (
         f"Expected app.py to render cleanly, but raised: "
@@ -31,79 +44,48 @@ def test_app_renders_without_unhandled_exceptions() -> None:
     )
 
 
-def test_app_displays_title_and_subtitle() -> None:
+def test_app_displays_title_and_subtitle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Verify the application displays the ML Compass title and subtitle."""
-    app_test = _run_app()
+    app_test = _run_app_isolated(tmp_path, monkeypatch)
 
     titles = [item.value for item in app_test.title]
-    subheaders = [item.value for item in app_test.subheader]
+    captions = [item.value for item in app_test.caption]
 
     assert "ML Compass" in titles, f"Expected 'ML Compass' in titles, got {titles}"
-    assert "AI-powered Machine Learning Knowledge Assistant" in subheaders, (
-        f"Expected subtitle in subheaders, got {subheaders}"
-    )
+    assert any(
+        "AI-powered Machine Learning Knowledge Assistant" in c for c in captions
+    ), f"Expected subtitle in captions, got {captions}"
 
 
-def test_app_displays_welcome_and_description_content() -> None:
-    """Verify the welcome banner and project description appear."""
-    app_test = _run_app()
-    rendered_markdown = _markdown_text(app_test)
+def test_app_displays_sidebar_upload_and_kb_empty_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify sidebar upload controls and empty knowledge-base status appear."""
+    app_test = _run_app_isolated(tmp_path, monkeypatch)
 
-    assert "Welcome to ML Compass" in rendered_markdown, (
-        "Expected 'Welcome to ML Compass' heading in rendered markdown"
-    )
-    assert "Retrieval-Augmented Generation (RAG)" in rendered_markdown, (
-        "Expected RAG description in welcome section"
-    )
-    assert "source-grounded assistant" in rendered_markdown, (
-        "Expected source-grounded assistant description in welcome section"
-    )
-
-
-def test_app_displays_knowledge_base_initial_status() -> None:
-    """Verify the empty knowledge-base initialization status is displayed."""
-    app_test = _run_app()
-    rendered_markdown = _markdown_text(app_test)
-
-    metric_values = [metric.value for metric in app_test.metric]
-    warning_messages = [warning.value for warning in app_test.warning]
+    sidebar_subheaders = [item.value for item in app_test.sidebar.subheader]
+    metric_values = [metric.value for metric in app_test.sidebar.metric]
     sidebar_info_messages = [info.value for info in app_test.sidebar.info]
 
-    assert "Knowledge-Base Status" in rendered_markdown, (
-        "Expected 'Knowledge-Base Status' section heading"
-    )
-    assert metric_values.count("0") >= 2, (
-        f"Expected zero counts for indexed documents and chunks, got {metric_values}"
-    )
-    assert "Foundation Only" in metric_values, (
-        f"Expected 'Foundation Only' pipeline state metric, got {metric_values}"
-    )
+    assert "Upload & Index PDFs" in sidebar_subheaders
+    assert "Knowledge Base" in sidebar_subheaders
+    assert metric_values.count("0") >= 2
+    assert any("No documents have been indexed yet." in msg for msg in sidebar_info_messages)
+
+
+def test_app_displays_chat_input_and_empty_kb_guidance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify main-area empty-KB guidance and chat input render cleanly."""
+    app_test = _run_app_isolated(tmp_path, monkeypatch)
+
+    assert len(app_test.chat_input) == 1
     assert any(
-        "No documents have been indexed yet." in msg for msg in warning_messages
-    ), f"Expected empty index warning message, got {warning_messages}"
-    assert any(
-        "No documents have been indexed yet." in msg for msg in sidebar_info_messages
-    ), f"Expected empty index sidebar info message, got {sidebar_info_messages}"
-
-
-def test_app_displays_planned_capabilities_overview() -> None:
-    """Verify the planned capabilities section and categories appear."""
-    app_test = _run_app()
-    rendered_markdown = _markdown_text(app_test)
-
-    expected_fragments = [
-        "Planned Capabilities",
-        "Document Ingestion & Indexing",
-        "PDF document ingestion and text extraction",
-        "Retrieval & Grounded Q&A",
-        "RAG-based question answering",
-        "Study & Evaluation",
-        "Interview quiz generation from study materials",
-    ]
-    for fragment in expected_fragments:
-        assert fragment in rendered_markdown, (
-            f"Expected planned capability text '{fragment}' in rendered output"
-        )
+        "No documents are currently indexed" in info.value
+        for info in app_test.info
+    )
 
 
 @pytest.mark.parametrize(
