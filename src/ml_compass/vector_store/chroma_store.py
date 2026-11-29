@@ -416,7 +416,8 @@ class ChromaVectorStore:
                 f"Failed to list indexed documents in '{self._collection_name}'."
             ) from exc
 
-        grouped: dict[tuple[str, str | None, bool], int] = {}
+        grouped_counts: dict[tuple[str, str | None, bool], int] = {}
+        grouped_pages: dict[tuple[str, str | None, bool], set[int]] = {}
         for meta in raw.get("metadatas") or []:
             if not isinstance(meta, dict):
                 continue
@@ -434,7 +435,10 @@ class ChromaVectorStore:
                 or document_id.startswith(LEGACY_DOCUMENT_ID_PREFIX)
             )
             key = (source, document_id, is_legacy)
-            grouped[key] = grouped.get(key, 0) + 1
+            grouped_counts[key] = grouped_counts.get(key, 0) + 1
+            page_num = meta.get("page_number")
+            if isinstance(page_num, int) and not isinstance(page_num, bool) and page_num >= 1:
+                grouped_pages.setdefault(key, set()).add(page_num)
 
         summaries = [
             IndexedDocumentInfo(
@@ -442,9 +446,14 @@ class ChromaVectorStore:
                 document_id=document_id,
                 chunk_count=chunk_count,
                 is_legacy=is_legacy,
+                page_count=(
+                    len(grouped_pages[(source, document_id, is_legacy)])
+                    if (source, document_id, is_legacy) in grouped_pages
+                    else None
+                ),
             )
             for (source, document_id, is_legacy), chunk_count in sorted(
-                grouped.items(),
+                grouped_counts.items(),
                 key=lambda item: (item[0][0], item[0][1] or ""),
             )
         ]
@@ -490,6 +499,22 @@ class ChromaVectorStore:
             raise VectorStoreError(
                 f"Failed to delete records for source '{source}'."
             ) from exc
+
+    def clear_collection(self) -> int:
+        """Delete all indexed records while preserving the collection and its config."""
+        collection = self._ensure_open()
+        try:
+            raw = collection.get(include=[])
+            ids = list(raw.get("ids") or [])
+            if ids:
+                collection.delete(ids=ids)
+        except Exception as exc:
+            raise VectorStoreError(
+                f"Failed to clear collection '{self._collection_name}'."
+            ) from exc
+
+        self._legacy_migrated = True
+        return len(ids)
 
     def close(self) -> None:
         """Safely release client and collection references without deleting data."""

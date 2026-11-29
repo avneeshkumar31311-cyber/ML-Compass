@@ -62,8 +62,8 @@ def test_same_filename_different_document_ids_coexist_and_do_not_collide(
         assert len(listed) == 2
         assert sum(d.chunk_count for d in listed) == store.count()
         assert listed == (
-            IndexedDocumentInfo("notes.pdf", doc_v1, 2, is_legacy=False),
-            IndexedDocumentInfo("notes.pdf", doc_v2, 1, is_legacy=False),
+            IndexedDocumentInfo("notes.pdf", doc_v1, 2, is_legacy=False, page_count=2),
+            IndexedDocumentInfo("notes.pdf", doc_v2, 1, is_legacy=False, page_count=1),
         )
 
         # Delete only v1; v2 remains intact
@@ -72,7 +72,7 @@ def test_same_filename_different_document_ids_coexist_and_do_not_collide(
         assert store.has_document(doc_v2) is True
         assert store.count() == 1
         assert store.list_indexed_documents() == (
-            IndexedDocumentInfo("notes.pdf", doc_v2, 1, is_legacy=False),
+            IndexedDocumentInfo("notes.pdf", doc_v2, 1, is_legacy=False, page_count=1),
         )
     finally:
         store.close()
@@ -199,5 +199,74 @@ def test_list_indexed_documents_skips_redundant_migration_scans(
         listed = store.list_indexed_documents()
         assert migration_calls == 2
         assert any(d.source == "old.pdf" and d.is_legacy for d in listed)
+    finally:
+        store.close()
+
+
+def test_clear_collection_preserves_config_persists_across_restart_and_allows_reindexing(
+    tmp_path: Path,
+) -> None:
+    """clear_collection deletes all chunks, preserves collection/dir, and allows new upserts."""
+    store = _make_store(tmp_path)
+    try:
+        doc_a = "a" * 64
+        doc_b = "b" * 64
+        store.upsert_chunks(
+            [
+                TextChunk("Doc A chunk", "a.pdf", 1, 1, document_id=doc_a),
+                TextChunk("Doc B chunk", "b.pdf", 1, 1, document_id=doc_b),
+            ],
+            np.stack([_unit_vec(4, 0), _unit_vec(4, 1)]),
+        )
+        assert store.count() == 2
+
+        deleted = store.clear_collection()
+        assert deleted == 2
+        assert store.count() == 0
+        assert store.list_indexed_documents() == ()
+        assert (tmp_path / "chroma").is_dir()
+    finally:
+        store.close()
+
+    # Reopen from disk to verify persistence and immediate re-indexing
+    reopened = _make_store(tmp_path)
+    try:
+        assert reopened.count() == 0
+        doc_c = "c" * 64
+        reopened.upsert_chunks(
+            [TextChunk("Fresh doc after clear", "c.pdf", 1, 1, document_id=doc_c)],
+            np.stack([_unit_vec(4, 2)]),
+        )
+        assert reopened.count() == 1
+        assert reopened.list_indexed_documents() == (
+            IndexedDocumentInfo("c.pdf", doc_c, 1, is_legacy=False, page_count=1),
+        )
+    finally:
+        reopened.close()
+
+
+def test_legacy_document_deletion_preserves_modern_same_name_document(
+    tmp_path: Path,
+) -> None:
+    """Deleting a migrated legacy document leaves modern same-name documents intact."""
+    store = _make_store(tmp_path)
+    try:
+        modern_id = "f" * 64
+        store.upsert_chunks(
+            [
+                TextChunk("Legacy content", "notes.pdf", 1, 1, document_id=None),
+                TextChunk("Modern content", "notes.pdf", 1, 1, document_id=modern_id),
+            ],
+            np.stack([_unit_vec(4, 0), _unit_vec(4, 1)]),
+        )
+        listed = store.list_indexed_documents()
+        legacy_entry = next(d for d in listed if d.is_legacy)
+        assert legacy_entry.document_id is not None
+
+        store.delete_by_document_id(legacy_entry.document_id)
+        assert store.count() == 1
+        assert store.list_indexed_documents() == (
+            IndexedDocumentInfo("notes.pdf", modern_id, 1, is_legacy=False, page_count=1),
+        )
     finally:
         store.close()

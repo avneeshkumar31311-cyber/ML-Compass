@@ -28,3 +28,4 @@ class IndexedDocumentInfo:
     document_id: str | None
     chunk_count: int
     is_legacy: bool = False
+    page_count: int | None = None

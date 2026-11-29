@@ -10,9 +10,13 @@ import pymupdf
 import pytest
 
 from src.ml_compass.app_services import (
+    DocumentDeletionOutcome,
     FileIndexingOutcome,
     UploadedPDF,
+    clear_knowledge_base,
     compute_document_id,
+    delete_document_by_id,
+    delete_documents_bulk,
     index_pdf_bytes,
     index_uploaded_pdfs,
     sanitize_pdf_filename,
@@ -430,3 +434,63 @@ def test_rollback_failure_is_reported_without_deleting_other_documents() -> None
     assert any(
         c.document_id == existing_out.document_id for c in store.records.values()
     )
+
+
+# ---------------------------------------------------------------------------
+# Knowledge Base deletion & clear helpers
+# ---------------------------------------------------------------------------
+
+
+def test_delete_document_by_id_and_bulk_isolate_failures() -> None:
+    """delete_document_by_id and delete_documents_bulk delete by exact ID and report errors."""
+    store = _FakeVectorStore()
+    doc_a = IndexedDocumentInfo("notes.pdf", "a" * 64, 2, is_legacy=False, page_count=2)
+    doc_b = IndexedDocumentInfo("notes.pdf", "b" * 64, 1, is_legacy=False, page_count=1)
+    doc_missing = IndexedDocumentInfo("legacy.pdf", None, 1, is_legacy=True)
+
+    store.records["a::p1::c1"] = TextChunk("A1", "notes.pdf", 1, 1, document_id=doc_a.document_id)
+    store.records["b::p1::c1"] = TextChunk("B1", "notes.pdf", 1, 1, document_id=doc_b.document_id)
+
+    res_a = delete_document_by_id(doc_a, vector_store=store)  # type: ignore[arg-type]
+    assert res_a.success is True
+    assert res_a.deleted_chunks == 2
+    assert store.deleted_document_ids == ["a" * 64]
+    assert list(store.records.keys()) == ["b::p1::c1"]
+
+    res_missing = delete_document_by_id(doc_missing, vector_store=store)  # type: ignore[arg-type]
+    assert res_missing.success is False
+    assert "missing document id" in res_missing.message.lower()
+
+    store.fail_on_rollback = True
+    bulk = delete_documents_bulk([doc_b, doc_missing], vector_store=store)  # type: ignore[arg-type]
+    assert len(bulk) == 2
+    assert bulk[0].success is False
+    assert "failed to delete" in bulk[0].message.lower()
+    assert bulk[1].success is False
+
+
+def test_clear_knowledge_base_handles_success_and_error() -> None:
+    """clear_knowledge_base returns deleted count on success and surfaces VectorStoreError."""
+
+    class _ClearableStore:
+        def __init__(self, *, fail: bool = False) -> None:
+            self.fail = fail
+            self.cleared = False
+
+        def clear_collection(self) -> int:
+            if self.fail:
+                raise VectorStoreError("Disk error")
+            self.cleared = True
+            return 7
+
+    ok, count, msg = clear_knowledge_base(vector_store=_ClearableStore())  # type: ignore[arg-type]
+    assert ok is True
+    assert count == 7
+    assert "7 chunk(s)" in msg
+
+    ok_fail, count_fail, msg_fail = clear_knowledge_base(
+        vector_store=_ClearableStore(fail=True)  # type: ignore[arg-type]
+    )
+    assert ok_fail is False
+    assert count_fail == 0
+    assert "disk error" in msg_fail.lower()

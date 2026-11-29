@@ -16,7 +16,22 @@ from src.ml_compass.ingestion import (
     extract_pdf_pages,
     validate_pdf_file,
 )
-from src.ml_compass.vector_store import ChromaVectorStore, VectorStoreError
+from src.ml_compass.vector_store import (
+    ChromaVectorStore,
+    IndexedDocumentInfo,
+    VectorStoreError,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentDeletionOutcome:
+    """Outcome of deleting a single indexed document by document_id."""
+
+    document_id: str
+    filename: str
+    success: bool
+    deleted_chunks: int = 0
+    message: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,3 +204,76 @@ def index_uploaded_pdfs(
             outcomes.append(outcome)
 
     return tuple(outcomes)
+
+
+def delete_document_by_id(
+    doc: IndexedDocumentInfo,
+    *,
+    vector_store: ChromaVectorStore,
+) -> DocumentDeletionOutcome:
+    """Delete a single indexed document strictly by its document_id."""
+    if not doc.document_id or not doc.document_id.strip():
+        return DocumentDeletionOutcome(
+            document_id="",
+            filename=doc.source,
+            success=False,
+            message=f"Cannot delete '{doc.source}': missing document ID.",
+        )
+
+    short_id = (
+        "legacy"
+        if doc.is_legacy and doc.document_id.startswith("legacy:")
+        else doc.document_id[:8]
+    )
+    try:
+        vector_store.delete_by_document_id(doc.document_id)
+    except VectorStoreError as exc:
+        return DocumentDeletionOutcome(
+            document_id=doc.document_id,
+            filename=doc.source,
+            success=False,
+            message=f"Failed to delete '{doc.source}' ({short_id}): {exc}",
+        )
+    except Exception:
+        return DocumentDeletionOutcome(
+            document_id=doc.document_id,
+            filename=doc.source,
+            success=False,
+            message=f"Unexpected error while deleting '{doc.source}' ({short_id}).",
+        )
+
+    return DocumentDeletionOutcome(
+        document_id=doc.document_id,
+        filename=doc.source,
+        success=True,
+        deleted_chunks=doc.chunk_count,
+        message=(
+            f"Deleted '{doc.source}' ({short_id}, {doc.chunk_count} chunk(s))."
+        ),
+    )
+
+
+def delete_documents_bulk(
+    docs: Sequence[IndexedDocumentInfo],
+    *,
+    vector_store: ChromaVectorStore,
+) -> tuple[DocumentDeletionOutcome, ...]:
+    """Delete multiple selected documents independently by document_id."""
+    return tuple(
+        delete_document_by_id(doc, vector_store=vector_store) for doc in docs
+    )
+
+
+def clear_knowledge_base(
+    *,
+    vector_store: ChromaVectorStore,
+) -> tuple[bool, int, str]:
+    """Clear all indexed documents while preserving the ChromaDB collection."""
+    try:
+        deleted_chunks = vector_store.clear_collection()
+    except VectorStoreError as exc:
+        return False, 0, f"Failed to clear Knowledge Base: {exc}"
+    except Exception:
+        return False, 0, "Unexpected error while clearing Knowledge Base."
+
+    return True, deleted_chunks, f"Cleared Knowledge Base ({deleted_chunks} chunk(s) removed)."

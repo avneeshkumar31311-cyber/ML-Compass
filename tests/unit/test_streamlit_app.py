@@ -20,7 +20,7 @@ from src.ml_compass.generation import (
     SourceCitation,
 )
 from src.ml_compass.retrieval.models import RetrievedChunk
-from src.ml_compass.vector_store import IndexedDocumentInfo
+from src.ml_compass.vector_store import IndexedDocumentInfo, VectorStoreError
 
 APP_PATH = Path(__file__).resolve().parents[2] / "app.py"
 
@@ -30,17 +30,39 @@ class _FakeUIEmbedder:
 
 
 class _FakeUIVectorStore:
-    """Fake vector store returning configurable IndexedDocumentInfo entries."""
+    """Fake vector store supporting KB listing, deletion, and clear operations."""
 
-    def __init__(self, docs: tuple[IndexedDocumentInfo, ...] = ()) -> None:
-        self._docs = docs
+    def __init__(
+        self,
+        docs: tuple[IndexedDocumentInfo, ...] = (),
+        *,
+        fail_on_delete: bool = False,
+    ) -> None:
+        self._docs = list(docs)
+        self.fail_on_delete = fail_on_delete
+        self.deleted_ids: list[str] = []
+        self.cleared = False
         self.closed = False
 
     def list_indexed_documents(self) -> tuple[IndexedDocumentInfo, ...]:
-        return self._docs
+        return tuple(self._docs)
 
     def count(self) -> int:
         return sum(d.chunk_count for d in self._docs)
+
+    def delete_by_document_id(self, document_id: str) -> None:
+        if self.fail_on_delete:
+            raise VectorStoreError("Simulated delete failure")
+        self.deleted_ids.append(document_id)
+        self._docs = [d for d in self._docs if d.document_id != document_id]
+
+    def clear_collection(self) -> int:
+        if self.fail_on_delete:
+            raise VectorStoreError("Simulated clear failure")
+        removed = self.count()
+        self._docs.clear()
+        self.cleared = True
+        return removed
 
     def close(self) -> None:
         self.closed = True
@@ -272,3 +294,123 @@ def test_app_handles_missing_config_and_backend_errors_without_exposing_secrets(
     error_text = "\n".join(e.value for e in at.error)
     assert "GEMINI_API_KEY" in error_text
     assert secret not in error_text
+
+
+def test_app_individual_delete_same_name_doc_refreshes_scope_and_keeps_chat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deleting one same-name doc preserves the other, resets stale scope, and keeps chat."""
+    doc_v1 = "aaaaaaaa11111111" + "0" * 48
+    doc_v2 = "bbbbbbbb22222222" + "0" * 48
+    docs = (
+        IndexedDocumentInfo("notes.pdf", doc_v1, 3, is_legacy=False, page_count=2),
+        IndexedDocumentInfo("notes.pdf", doc_v2, 2, is_legacy=False, page_count=1),
+    )
+    store, _ = _patch_app_resources(monkeypatch, docs=docs)
+    at = AppTest.from_file(str(APP_PATH)).run()
+
+    # Select v1 and ask a question so chat history contains a citation to it
+    at.selectbox[0].set_value("notes.pdf · aaaaaaaa").run()
+    at.chat_input[0].set_value("Summarize v1").run()
+    assert len(at.chat_message) == 2
+
+    # Click Delete on v1 -> confirmation appears -> Confirm Delete
+    at.sidebar.button(key=f"kb_delete_{doc_v1}").click().run()
+    assert any("Delete `notes.pdf · aaaaaaaa`" in w.value for w in at.sidebar.warning)
+
+    at.sidebar.button(key=f"kb_confirm_delete_{doc_v1}").click().run()
+    assert not at.exception
+    assert store.deleted_ids == [doc_v1]
+    assert [m.value for m in at.sidebar.metric] == ["1", "2"]
+    assert at.selectbox[0].options == ["All indexed documents", "notes.pdf"]
+    assert at.selectbox[0].value == "All indexed documents"
+    # Existing chat history with citation to deleted doc still renders safely
+    assert len(at.chat_message) == 2
+
+
+def test_app_legacy_document_deletion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Legacy documents can be deleted independently via confirmation."""
+    legacy_id = "legacy:1234567890abcdef"
+    modern_id = "cccccccc33333333" + "0" * 48
+    docs = (
+        IndexedDocumentInfo("notes.pdf", legacy_id, 4, is_legacy=True, page_count=2),
+        IndexedDocumentInfo("notes.pdf", modern_id, 2, is_legacy=False, page_count=1),
+    )
+    store, _ = _patch_app_resources(monkeypatch, docs=docs)
+    at = AppTest.from_file(str(APP_PATH)).run()
+
+    at.sidebar.button(key=f"kb_delete_{legacy_id}").click().run()
+    at.sidebar.button(key=f"kb_confirm_delete_{legacy_id}").click().run()
+
+    assert not at.exception
+    assert store.deleted_ids == [legacy_id]
+    assert [m.value for m in at.sidebar.metric] == ["1", "2"]
+
+
+def test_app_bulk_select_all_and_delete_selected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Select All toggles all document checkboxes and bulk delete removes selected docs."""
+    doc_a = "aaaaaaaa11111111" + "0" * 48
+    doc_b = "bbbbbbbb22222222" + "0" * 48
+    docs = (
+        IndexedDocumentInfo("a.pdf", doc_a, 2, is_legacy=False),
+        IndexedDocumentInfo("b.pdf", doc_b, 3, is_legacy=False),
+    )
+    store, _ = _patch_app_resources(monkeypatch, docs=docs)
+    at = AppTest.from_file(str(APP_PATH)).run()
+
+    # Toggle Select All -> both checkboxes checked -> Delete Selected -> Confirm
+    at.sidebar.checkbox(key="kb_select_all").check().run()
+    assert at.sidebar.checkbox(key=f"kb_select_{doc_a}").value is True
+    assert at.sidebar.checkbox(key=f"kb_select_{doc_b}").value is True
+
+    at.sidebar.button(key="kb_bulk_delete_btn").click().run()
+    assert any("Delete 2 selected document(s)" in w.value for w in at.sidebar.warning)
+
+    at.sidebar.button(key="kb_confirm_bulk_delete").click().run()
+    assert not at.exception
+    assert set(store.deleted_ids) == {doc_a, doc_b}
+    assert [m.value for m in at.sidebar.metric] == ["0", "0"]
+
+
+def test_app_clear_all_documents_requires_confirmation_and_clears_kb(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Clear All displays affected counts, confirms, and clears the Knowledge Base."""
+    docs = (
+        IndexedDocumentInfo("a.pdf", "a" * 64, 2, is_legacy=False),
+        IndexedDocumentInfo("b.pdf", "b" * 64, 3, is_legacy=False),
+    )
+    store, _ = _patch_app_resources(monkeypatch, docs=docs)
+    at = AppTest.from_file(str(APP_PATH)).run()
+
+    at.sidebar.button(key="kb_clear_all_btn").click().run()
+    assert any(
+        "2 document(s) and 5 chunk(s)" in w.value for w in at.sidebar.warning
+    )
+
+    at.sidebar.button(key="kb_confirm_clear_all").click().run()
+    assert not at.exception
+    assert store.cleared is True
+    assert [m.value for m in at.sidebar.metric] == ["0", "0"]
+
+
+def test_app_surfaces_deletion_failure_safely(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deletion errors are surfaced in the sidebar instead of failing silently."""
+    doc_a = "a" * 64
+    docs = (IndexedDocumentInfo("a.pdf", doc_a, 2, is_legacy=False),)
+    store, _ = _patch_app_resources(monkeypatch, docs=docs)
+    store.fail_on_delete = True
+    at = AppTest.from_file(str(APP_PATH)).run()
+
+    at.sidebar.button(key=f"kb_delete_{doc_a}").click().run()
+    at.sidebar.button(key=f"kb_confirm_delete_{doc_a}").click().run()
+
+    assert not at.exception
+    assert any("Failed to delete" in e.value for e in at.sidebar.error)
+    assert [m.value for m in at.sidebar.metric] == ["1", "2"]

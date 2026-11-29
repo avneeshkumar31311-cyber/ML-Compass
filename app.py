@@ -10,6 +10,9 @@ from src.ml_compass import APP_SUBTITLE, APP_TITLE, APP_VERSION
 from src.ml_compass.app_services import (
     FileIndexingOutcome,
     UploadedPDF,
+    clear_knowledge_base,
+    delete_document_by_id,
+    delete_documents_bulk,
     index_uploaded_pdfs,
 )
 from src.ml_compass.embeddings import EmbeddingError, SentenceTransformerEmbedder
@@ -86,6 +89,16 @@ def _init_session_state() -> None:
         st.session_state["chat_messages"] = []
     if "last_indexing_outcomes" not in st.session_state:
         st.session_state["last_indexing_outcomes"] = ()
+    if "last_kb_action_outcomes" not in st.session_state:
+        st.session_state["last_kb_action_outcomes"] = ()
+    if "pending_single_delete_id" not in st.session_state:
+        st.session_state["pending_single_delete_id"] = None
+    if "pending_bulk_delete_ids" not in st.session_state:
+        st.session_state["pending_bulk_delete_ids"] = ()
+    if "pending_clear_all" not in st.session_state:
+        st.session_state["pending_clear_all"] = False
+    if "retrieval_scope" not in st.session_state:
+        st.session_state["retrieval_scope"] = ALL_SOURCES_LABEL
 
 
 def _serialize_grounded_answer(
@@ -152,6 +165,228 @@ def _render_indexing_outcomes(outcomes: tuple[FileIndexingOutcome, ...]) -> None
             st.error(f"**{outcome.filename}**: {outcome.message}")
 
 
+def _doc_key(doc: IndexedDocumentInfo) -> str:
+    """Return a stable widget key suffix for an indexed document."""
+    return doc.document_id or f"no_id::{doc.source}"
+
+
+def _doc_short_id(doc: IndexedDocumentInfo) -> str:
+    """Return a human-readable short document ID for display."""
+    if not doc.document_id:
+        return "legacy"
+    if doc.is_legacy and doc.document_id.startswith("legacy:"):
+        return f"legacy:{doc.document_id[7:15]}"
+    return doc.document_id[:8]
+
+
+def _format_doc_metadata(doc: IndexedDocumentInfo) -> str:
+    """Format document ID, optional page count, chunk count, and legacy status."""
+    parts = [f"ID: `{_doc_short_id(doc)}`"]
+    if doc.page_count is not None:
+        parts.append(f"{doc.page_count} page(s)")
+    parts.append(f"{doc.chunk_count} chunk(s)")
+    if doc.is_legacy:
+        parts.append("Legacy")
+    return " · ".join(parts)
+
+
+def _clear_kb_selection_state() -> None:
+    """Reset pending confirmation flags and schedule checkbox reset on next rerun."""
+    st.session_state["pending_single_delete_id"] = None
+    st.session_state["pending_bulk_delete_ids"] = ()
+    st.session_state["pending_clear_all"] = False
+    st.session_state["reset_kb_selections"] = True
+
+
+def _render_kb_action_outcomes() -> None:
+    """Display results from the most recent Knowledge Base deletion or clear action."""
+    outcomes = st.session_state.get("last_kb_action_outcomes", ())
+    if not outcomes:
+        return
+    for success, message in outcomes:
+        if success:
+            st.success(message)
+        else:
+            st.error(message)
+
+
+def _render_knowledge_base_management(
+    *,
+    vector_store: ChromaVectorStore,
+    indexed_docs: tuple[IndexedDocumentInfo, ...],
+    total_chunks: int,
+) -> None:
+    """Render Knowledge Base metrics, document list, individual/bulk delete, and Clear All."""
+    st.divider()
+    st.subheader("Knowledge Base")
+    col_docs, col_chunks = st.columns(2)
+    col_docs.metric("Documents", len(indexed_docs))
+    col_chunks.metric("Chunks", total_chunks)
+
+    _render_kb_action_outcomes()
+
+    if not indexed_docs:
+        st.info(
+            "No documents have been indexed yet. Upload and index PDFs above to get started."
+        )
+        return
+
+    labeled_docs = _build_document_labels(indexed_docs)
+    doc_keys = [_doc_key(doc) for _, doc in labeled_docs]
+
+    if st.session_state.pop("reset_kb_selections", False):
+        st.session_state["kb_select_all"] = False
+        for key in doc_keys:
+            st.session_state[f"kb_select_{key}"] = False
+
+    st.caption("Indexed documents:")
+    for label, doc in labeled_docs:
+        key = _doc_key(doc)
+        with st.container(border=True):
+            st.markdown(f"**{doc.source}**")
+            st.caption(_format_doc_metadata(doc))
+            if st.button(
+                "Delete",
+                key=f"kb_delete_{key}",
+                use_container_width=True,
+            ):
+                st.session_state["pending_single_delete_id"] = key
+                st.session_state["pending_bulk_delete_ids"] = ()
+                st.session_state["pending_clear_all"] = False
+
+            if st.session_state.get("pending_single_delete_id") == key:
+                st.warning(
+                    f"Delete `{label}` ({doc.chunk_count} chunk(s), ID `{_doc_short_id(doc)}`)?"
+                )
+                col_confirm, col_cancel = st.columns(2)
+                with col_confirm:
+                    if st.button(
+                        "Confirm Delete",
+                        key=f"kb_confirm_delete_{key}",
+                        type="primary",
+                        use_container_width=True,
+                    ):
+                        outcome = delete_document_by_id(doc, vector_store=vector_store)
+                        st.session_state["last_kb_action_outcomes"] = (
+                            (outcome.success, outcome.message),
+                        )
+                        _clear_kb_selection_state()
+                        st.rerun()
+                with col_cancel:
+                    if st.button(
+                        "Cancel",
+                        key=f"kb_cancel_delete_{key}",
+                        use_container_width=True,
+                    ):
+                        st.session_state["pending_single_delete_id"] = None
+                        st.rerun()
+
+    st.divider()
+    st.caption("Bulk selection:")
+
+    def _toggle_select_all() -> None:
+        select_all_val = bool(st.session_state.get("kb_select_all", False))
+        for k in doc_keys:
+            st.session_state[f"kb_select_{k}"] = select_all_val
+
+    st.checkbox(
+        "Select All",
+        key="kb_select_all",
+        on_change=_toggle_select_all,
+    )
+
+    selected_docs: list[IndexedDocumentInfo] = []
+    for label, doc in labeled_docs:
+        key = _doc_key(doc)
+        if st.checkbox(label, key=f"kb_select_{key}"):
+            selected_docs.append(doc)
+
+    if st.button(
+        "Delete Selected",
+        key="kb_bulk_delete_btn",
+        disabled=not selected_docs,
+        use_container_width=True,
+    ):
+        st.session_state["pending_bulk_delete_ids"] = tuple(
+            doc.document_id for doc in selected_docs if doc.document_id
+        )
+        st.session_state["pending_single_delete_id"] = None
+        st.session_state["pending_clear_all"] = False
+
+    pending_bulk_ids = set(st.session_state.get("pending_bulk_delete_ids", ()))
+    if pending_bulk_ids:
+        bulk_targets = [d for d in indexed_docs if d.document_id in pending_bulk_ids]
+        if bulk_targets:
+            target_lines = "\n".join(
+                f"- `{d.source}` (`{_doc_short_id(d)}`, {d.chunk_count} chunk(s))"
+                for d in bulk_targets
+            )
+            st.warning(
+                f"Delete {len(bulk_targets)} selected document(s)?\n{target_lines}"
+            )
+            col_b_confirm, col_b_cancel = st.columns(2)
+            with col_b_confirm:
+                if st.button(
+                    "Confirm Delete Selected",
+                    key="kb_confirm_bulk_delete",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    outcomes = delete_documents_bulk(
+                        bulk_targets,
+                        vector_store=vector_store,
+                    )
+                    st.session_state["last_kb_action_outcomes"] = tuple(
+                        (o.success, o.message) for o in outcomes
+                    )
+                    _clear_kb_selection_state()
+                    st.rerun()
+            with col_b_cancel:
+                if st.button(
+                    "Cancel",
+                    key="kb_cancel_bulk_delete",
+                    use_container_width=True,
+                ):
+                    st.session_state["pending_bulk_delete_ids"] = ()
+                    st.rerun()
+
+    st.divider()
+    if st.button(
+        "Clear All Documents",
+        key="kb_clear_all_btn",
+        use_container_width=True,
+    ):
+        st.session_state["pending_clear_all"] = True
+        st.session_state["pending_single_delete_id"] = None
+        st.session_state["pending_bulk_delete_ids"] = ()
+
+    if st.session_state.get("pending_clear_all"):
+        st.warning(
+            f"Clear entire Knowledge Base? This will delete all {len(indexed_docs)} "
+            f"document(s) and {total_chunks} chunk(s) while preserving the ChromaDB collection."
+        )
+        col_c_confirm, col_c_cancel = st.columns(2)
+        with col_c_confirm:
+            if st.button(
+                "Confirm Clear All",
+                key="kb_confirm_clear_all",
+                type="primary",
+                use_container_width=True,
+            ):
+                success, _, message = clear_knowledge_base(vector_store=vector_store)
+                st.session_state["last_kb_action_outcomes"] = ((success, message),)
+                _clear_kb_selection_state()
+                st.rerun()
+        with col_c_cancel:
+            if st.button(
+                "Cancel",
+                key="kb_cancel_clear_all",
+                use_container_width=True,
+            ):
+                st.session_state["pending_clear_all"] = False
+                st.rerun()
+
+
 def _render_sidebar(
     *,
     embedder: SentenceTransformerEmbedder,
@@ -209,20 +444,11 @@ def _render_sidebar(
 
         _render_indexing_outcomes(st.session_state.get("last_indexing_outcomes", ()))
 
-        st.divider()
-        st.subheader("Knowledge Base")
-        col_docs, col_chunks = st.columns(2)
-        col_docs.metric("Documents", len(indexed_docs))
-        col_chunks.metric("Chunks", total_chunks)
-
-        if indexed_docs:
-            st.caption("Indexed documents:")
-            for label, doc in _build_document_labels(indexed_docs):
-                st.markdown(f"- `{label}` ({doc.chunk_count} chunks)")
-        else:
-            st.info(
-                "No documents have been indexed yet. Upload and index PDFs above to get started."
-            )
+        _render_knowledge_base_management(
+            vector_store=vector_store,
+            indexed_docs=indexed_docs,
+            total_chunks=total_chunks,
+        )
 
     return indexed_docs
 
@@ -307,13 +533,15 @@ def main() -> None:
     labeled_docs = _build_document_labels(indexed_docs)
     doc_by_label = dict(labeled_docs)
     scope_options = [ALL_SOURCES_LABEL, *[label for label, _ in labeled_docs]]
+    if st.session_state.get("retrieval_scope") not in scope_options:
+        st.session_state["retrieval_scope"] = ALL_SOURCES_LABEL
 
     col_filter, col_clear = st.columns([4, 1], vertical_alignment="bottom")
     with col_filter:
         selected_scope = st.selectbox(
             "Retrieval Scope",
             options=scope_options,
-            index=0,
+            key="retrieval_scope",
             disabled=(total_chunks == 0),
         )
     with col_clear:
