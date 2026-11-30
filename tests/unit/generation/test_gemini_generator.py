@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 from typing import Any
 
@@ -224,15 +225,16 @@ def test_generate_answer_rejects_invalid_retrieved_chunks_types() -> None:
 
 
 def test_build_http_options_configures_bounded_transient_retries() -> None:
-    """HttpOptions configures 3 attempts, exponential backoff with jitter, and transient codes only."""
+    """HttpOptions configures 25s timeout, 2 attempts, exponential backoff with jitter, and transient codes only."""
     from google.genai import types
 
     http_options = GeminiAnswerGenerator._build_http_options()
     assert isinstance(http_options, types.HttpOptions)
+    assert http_options.timeout == 25_000
 
     retry = http_options.retry_options
     assert isinstance(retry, types.HttpRetryOptions)
-    assert retry.attempts == 3
+    assert retry.attempts == 2
     assert retry.initial_delay == 0.5
     assert retry.max_delay == 4.0
     assert retry.exp_base == 2.0
@@ -266,7 +268,8 @@ def test_get_client_passes_http_options_and_sanitizes_init_errors(
     assert len(captured) == 1
     assert captured[0]["api_key"] == "super-secret-key"
     assert isinstance(captured[0]["http_options"], types.HttpOptions)
-    assert captured[0]["http_options"].retry_options.attempts == 3
+    assert captured[0]["http_options"].timeout == 25_000
+    assert captured[0]["http_options"].retry_options.attempts == 2
 
     def _failing_client(**_: Any) -> None:
         raise RuntimeError("bad super-secret-key")
@@ -326,3 +329,55 @@ def test_generate_answer_forwards_model_specific_thinking_level() -> None:
         client_36.models.calls[0]["config"].thinking_config.thinking_level
         == types.ThinkingLevel.MINIMAL
     )
+
+
+def _sdk_api_error(code: int, status: str, message: str) -> Exception:
+    from google.genai import errors
+
+    payload = {"error": {"code": code, "status": status, "message": message}}
+    if code >= 500:
+        return errors.ServerError(code, payload)
+    return errors.ClientError(code, payload)
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_fragment", "expected_log_code"),
+    [
+        (TimeoutError("Request timed out"), "timed out", "code=None"),
+        (_sdk_api_error(400, "INVALID_ARGUMENT", "Bad request AIzaSecretKey12345"), "http 400", "code=400"),
+        (_sdk_api_error(401, "UNAUTHENTICATED", "Invalid key CHAT_SECRET_XYZ"), "401/403", "code=401"),
+        (_sdk_api_error(403, "PERMISSION_DENIED", "Forbidden CHAT_SECRET_XYZ"), "401/403", "code=403"),
+        (_sdk_api_error(404, "NOT_FOUND", "Model missing"), "http 404", "code=404"),
+        (_sdk_api_error(429, "RESOURCE_EXHAUSTED", "Quota exceeded"), "429", "code=429"),
+        (_sdk_api_error(500, "INTERNAL", "Internal error"), "http 500", "code=500"),
+        (_sdk_api_error(503, "UNAVAILABLE", "Service unavailable"), "503", "code=503"),
+        (ConnectionError("Connection reset"), "connection", "code=None"),
+    ],
+)
+def test_generate_answer_classifies_sdk_errors_logs_codes_and_redacts_keys(
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+    expected_fragment: str,
+    expected_log_code: str,
+) -> None:
+    """Chatbot generator logs HTTP code/status, preserves __cause__, and redacts keys."""
+    secret = "CHAT_SECRET_XYZ"
+    gen = GeminiAnswerGenerator(
+        api_key=secret,
+        client=_FakeGeminiClient(error=error),
+        load_env=False,
+        timeout_ms=25_000,
+    )
+    with caplog.at_level(logging.WARNING, logger="ml_compass.generation"):
+        with pytest.raises(LLMGenerationError) as exc_info:
+            gen.generate_answer("What is GD?", [_retrieved(1)])
+
+    msg = str(exc_info.value)
+    assert expected_fragment in msg.lower()
+    assert exc_info.value.__cause__ is error
+    assert secret not in msg
+    assert "AIzaSecretKey12345" not in msg
+    assert "GEMINI_ANSWER_FAILED" in caplog.text
+    assert expected_log_code in caplog.text
+    assert secret not in caplog.text
+    assert "AIzaSecretKey12345" not in caplog.text

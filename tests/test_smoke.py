@@ -44,42 +44,41 @@ def test_app_renders_without_unhandled_exceptions(
     )
 
 
-def test_app_displays_title_and_subtitle(
+def test_app_displays_dashboard_hero_and_quick_access(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify the application displays the ML Compass title and subtitle."""
+    """Verify Dashboard displays hero, Quick Access, and KB overview."""
     app_test = _run_app_isolated(tmp_path, monkeypatch)
+    markdown_text = "\n".join(item.value for item in app_test.markdown)
 
-    titles = [item.value for item in app_test.title]
-    captions = [item.value for item in app_test.caption]
-
-    assert "ML Compass" in titles, f"Expected 'ML Compass' in titles, got {titles}"
-    assert any(
-        "AI-powered Machine Learning Knowledge Assistant" in c for c in captions
-    ), f"Expected subtitle in captions, got {captions}"
+    assert "Welcome to ML Compass" in markdown_text
+    assert "Quick Access" in markdown_text
+    assert "Knowledge Base Overview" in markdown_text
 
 
-def test_app_displays_sidebar_upload_and_kb_empty_state(
+def test_app_displays_sidebar_navigation_and_kb_summary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify sidebar upload controls and empty knowledge-base status appear."""
+    """Verify sidebar navigation and empty knowledge-base summary appear."""
     app_test = _run_app_isolated(tmp_path, monkeypatch)
 
-    sidebar_subheaders = [item.value for item in app_test.sidebar.subheader]
+    nav = app_test.sidebar.radio(key="active_nav")
+    assert nav.options == [
+        "Dashboard",
+        "Knowledge Base",
+        "AI Research Chat",
+        "Quiz Studio",
+    ]
     metric_values = [metric.value for metric in app_test.sidebar.metric]
-    sidebar_info_messages = [info.value for info in app_test.sidebar.info]
-
-    assert "Upload & Index PDFs" in sidebar_subheaders
-    assert "Knowledge Base" in sidebar_subheaders
     assert metric_values.count("0") >= 2
-    assert any("No documents have been indexed yet." in msg for msg in sidebar_info_messages)
 
 
-def test_app_displays_chat_input_and_empty_kb_guidance(
+def test_app_displays_chat_input_on_research_chat_view(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify main-area empty-KB guidance and chat input render cleanly."""
+    """Verify AI Research Chat renders empty-KB guidance and chat input."""
     app_test = _run_app_isolated(tmp_path, monkeypatch)
+    app_test.sidebar.radio(key="active_nav").set_value("AI Research Chat").run()
 
     assert len(app_test.chat_input) == 1
     assert any(
